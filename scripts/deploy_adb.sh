@@ -73,12 +73,32 @@ adb shell "su -c '
   chmod 660 $PREFS
   restorecon $PREFS 2>/dev/null || true
   EC=/data/user/0/$PKG/shared_prefs/exteraconfig.xml
-  if [ -f \"\$EC\" ]; then
-    EU=\$(stat -c %u \"\$EC\"); EG=\$(stat -c %g \"\$EC\")
-    sed -i '\''s/name=\"pluginsSafeMode\" value=\"true\"/name=\"pluginsSafeMode\" value=\"false\"/g'\'' \"\$EC\"
-    chown \$EU:\$EG \"\$EC\"; chmod 660 \"\$EC\"; restorecon \"\$EC\" 2>/dev/null || true
+  if [ -f "\$EC" ]; then
+    EU=\$(stat -c %u "\$EC"); EG=\$(stat -c %g "\$EC")
+    cat "\$EC" > /data/local/tmp/ec_tmp.xml
   fi
 '"
+if adb shell "su -c 'test -f /data/local/tmp/ec_tmp.xml'" 2>/dev/null; then
+  adb pull /data/local/tmp/ec_tmp.xml /tmp/ec_in.xml >/dev/null
+  python3 - <<'PY'
+import xml.etree.ElementTree as ET
+tree = ET.parse("/tmp/ec_in.xml")
+for el in tree.getroot():
+    if el.attrib.get("name") == "pluginsSafeMode":
+        el.attrib["value"] = "false"
+ET.indent(tree, space="    ")
+tree.write("/tmp/ec_out.xml", encoding="utf-8", xml_declaration=True)
+PY
+  adb push /tmp/ec_out.xml /data/local/tmp/ec_out.xml >/dev/null
+  rm -f /tmp/ec_in.xml /tmp/ec_out.xml
+  adb shell "su -c '
+    EC=/data/user/0/$PKG/shared_prefs/exteraconfig.xml
+    EU=\$(stat -c %u \"\$EC\"); EG=\$(stat -c %g \"\$EC\")
+    cp /data/local/tmp/ec_out.xml \"\$EC\"
+    rm -f /data/local/tmp/ec_tmp.xml /data/local/tmp/ec_out.xml
+    chown \$EU:\$EG \"\$EC\"; chmod 660 \"\$EC\"; restorecon \"\$EC\" 2>/dev/null || true
+  '"
+fi
 
 echo "[5/5] Launching exteraGram and checking startup logs..."
 adb shell "su -c 'logcat -c && monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1'"
