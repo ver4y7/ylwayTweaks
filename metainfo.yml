@@ -1,0 +1,12 @@
+id: yiway_tweaks
+name: yiway_tweaks
+description: "{plugin_description}"
+author: "@ylway"
+version: "1.0.0"
+app_version: ">=12.10.6"
+min_version: "12.10.6"
+sdk_version: ">=1.4.4.3"
+category:
+  - customization
+  - optimization
+  - tools

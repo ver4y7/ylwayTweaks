@@ -1,0 +1,4 @@
+metainfo: yiway_tweaks/meta.yml
+main: yiway_tweaks/src/main.py
+assets: yiway_tweaks/res
+strings: yiway_tweaks/strings

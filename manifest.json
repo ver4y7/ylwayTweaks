@@ -1,0 +1,30 @@
+{
+  "id": "yiway_tweaks",
+  "name": "yiway_tweaks",
+  "author": "@ylway",
+  "version": "1.0.0",
+  "target_exteragram": "13.4.6",
+  "min_version": "12.10.6",
+  "sdk_version": "1.4.4.3",
+  "entrypoint": "main.py",
+  "dex": "classes.dex",
+  "channel": "local",
+  "modules": [
+    "async",
+    "dkta",
+    "exterium",
+    "fservice",
+    "shortcuts",
+    "anon_stickers",
+    "marquee",
+    "export",
+    "cherry",
+    "photo",
+    "local_name",
+    "msg_editor",
+    "pill",
+    "tdesktop",
+    "zwy",
+    "link_guard"
+  ]
+}
