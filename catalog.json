@@ -8,27 +8,123 @@
   "target_etg": "13.4.6",
   "repo": {
     "provider": "github",
-    "owner": "",
+    "owner": "ver4y7",
     "name": "ylwayTweaks",
     "branch": "main",
     "release_asset": "ylwayTweaks.elyx"
   },
   "modules": [
-    {"id": "async", "title_key": "t_async_title", "desc_key": "t_async_desc", "default": true, "native": true},
-    {"id": "dkta", "title_key": "t_dkta_title", "desc_key": "t_dkta_desc", "default": true, "native": true},
-    {"id": "fservice", "title_key": "t_fservice_title", "desc_key": "t_fservice_desc", "default": true, "native": true},
-    {"id": "exterium", "title_key": "t_exterium_title", "desc_key": "t_exterium_desc", "default": false, "native": false},
-    {"id": "cherry", "title_key": "t_cherry_title", "desc_key": "t_cherry_desc", "default": true, "native": true},
-    {"id": "export", "title_key": "t_export_title", "desc_key": "t_export_desc", "default": true, "native": false},
-    {"id": "shortcuts", "title_key": "t_shortcuts_title", "desc_key": "t_shortcuts_desc", "default": false, "native": false},
-    {"id": "anon_stickers", "title_key": "t_anon_title", "desc_key": "t_anon_desc", "default": true, "native": false},
-    {"id": "marquee", "title_key": "t_marquee_title", "desc_key": "t_marquee_desc", "default": false, "native": false},
-    {"id": "photo", "title_key": "t_photo_title", "desc_key": "t_photo_desc", "default": true, "native": false},
-    {"id": "local_name", "title_key": "t_local_name_title", "desc_key": "t_local_name_desc", "default": true, "native": false},
-    {"id": "msg_editor", "title_key": "t_msg_editor_title", "desc_key": "t_msg_editor_desc", "default": true, "native": false},
-    {"id": "pill", "title_key": "t_pill_title", "desc_key": "t_pill_desc", "default": false, "native": true},
-    {"id": "tdesktop", "title_key": "t_tdesktop_title", "desc_key": "t_tdesktop_desc", "default": true, "native": false},
-    {"id": "zwy", "title_key": "t_zwy_title", "desc_key": "t_zwy_desc", "default": true, "native": true},
-    {"id": "link_guard", "title_key": "t_link_guard_title", "desc_key": "t_link_guard_desc", "default": true, "native": false}
+    {
+      "id": "async",
+      "title_key": "t_async_title",
+      "desc_key": "t_async_desc",
+      "default": true,
+      "native": true
+    },
+    {
+      "id": "dkta",
+      "title_key": "t_dkta_title",
+      "desc_key": "t_dkta_desc",
+      "default": true,
+      "native": true
+    },
+    {
+      "id": "fservice",
+      "title_key": "t_fservice_title",
+      "desc_key": "t_fservice_desc",
+      "default": true,
+      "native": true
+    },
+    {
+      "id": "exterium",
+      "title_key": "t_exterium_title",
+      "desc_key": "t_exterium_desc",
+      "default": false,
+      "native": false
+    },
+    {
+      "id": "cherry",
+      "title_key": "t_cherry_title",
+      "desc_key": "t_cherry_desc",
+      "default": true,
+      "native": true
+    },
+    {
+      "id": "export",
+      "title_key": "t_export_title",
+      "desc_key": "t_export_desc",
+      "default": true,
+      "native": false
+    },
+    {
+      "id": "shortcuts",
+      "title_key": "t_shortcuts_title",
+      "desc_key": "t_shortcuts_desc",
+      "default": false,
+      "native": false
+    },
+    {
+      "id": "anon_stickers",
+      "title_key": "t_anon_title",
+      "desc_key": "t_anon_desc",
+      "default": true,
+      "native": false
+    },
+    {
+      "id": "marquee",
+      "title_key": "t_marquee_title",
+      "desc_key": "t_marquee_desc",
+      "default": false,
+      "native": false
+    },
+    {
+      "id": "photo",
+      "title_key": "t_photo_title",
+      "desc_key": "t_photo_desc",
+      "default": true,
+      "native": false
+    },
+    {
+      "id": "local_name",
+      "title_key": "t_local_name_title",
+      "desc_key": "t_local_name_desc",
+      "default": true,
+      "native": false
+    },
+    {
+      "id": "msg_editor",
+      "title_key": "t_msg_editor_title",
+      "desc_key": "t_msg_editor_desc",
+      "default": true,
+      "native": false
+    },
+    {
+      "id": "pill",
+      "title_key": "t_pill_title",
+      "desc_key": "t_pill_desc",
+      "default": false,
+      "native": true
+    },
+    {
+      "id": "tdesktop",
+      "title_key": "t_tdesktop_title",
+      "desc_key": "t_tdesktop_desc",
+      "default": true,
+      "native": false
+    },
+    {
+      "id": "zwy",
+      "title_key": "t_zwy_title",
+      "desc_key": "t_zwy_desc",
+      "default": true,
+      "native": true
+    },
+    {
+      "id": "link_guard",
+      "title_key": "t_link_guard_title",
+      "desc_key": "t_link_guard_desc",
+      "default": true,
+      "native": false
+    }
   ]
 }
