@@ -243,15 +243,24 @@ def _init_reflection():
         return False
 
 
-def _notify_badges_changed():
+def _notify_badges_changed(ctx=None):
     def _run():
         try:
+            if ctx is not None:
+                bridge = ctx.get_java_class("com.ylway.tweaks.YiwayDexBridge")
+                if bridge is not None:
+                    bridge.notifyBadgesChanged()
+                    return
+            # Fallback: pure Java reflection with explicit Object[] Integer array
+            from java import jarray
+            from java.lang import Object as JObject
             mask = JInteger.valueOf(int(MessagesController.UPDATE_MASK_EMOJI_STATUS))
+            arr = jarray(JObject)([mask])
             for acc in range(4):
                 if UserConfig.getInstance(acc).isClientActivated():
                     NotificationCenter.getInstance(acc).postNotificationName(
-                        NotificationCenter.updateInterfaces,
-                        mask,
+                        int(NotificationCenter.updateInterfaces),
+                        arr,
                     )
         except Exception as e:
             log(f"[yiway_tweaks:cherry] notify warn: {e}")
@@ -315,10 +324,10 @@ def _inject_badges(ctx):
                 cmap.put(j_uid, new_bi)
         except Exception:
             pass
-    _notify_badges_changed()
+    _notify_badges_changed(ctx)
 
 
-def _remove_injected():
+def _remove_injected(ctx=None):
     cmap = _api_cache_map[0]
     if cmap is None:
         return
@@ -332,7 +341,7 @@ def _remove_injected():
         except Exception:
             pass
     _injected_originals.clear()
-    _notify_badges_changed()
+    _notify_badges_changed(ctx)
 
 
 def _get_peer_id(tl_obj) -> int:
@@ -683,15 +692,8 @@ class _BadgeHintSetHook(MethodHook):
 def _install_hooks(ctx):
     if _hooks:
         return
-    try:
-        bc_cls = JClass.forName("com.exteragram.messenger.badges.BadgesController")
-        if bc_cls:
-            r = ctx.plugin.hook_all_methods(bc_cls, "openProfileBadge", _OpenProfileBadgeHook(ctx))
-            if r:
-                _hooks.extend(r if isinstance(r, (list, tuple, set)) else [r])
-    except Exception as e:
-        log(f"[yiway_tweaks:cherry] hook BadgesController warn: {e}")
-
+    # Note: exteraGram 13.4.6 explicitly refuses hooking BadgesController.openProfileBadge;
+    # SupporterBottomSheet.showAlert & SupporterBadgeHint.set cover both badge sheet & profile counter!
     try:
         sbs_cls = JClass.forName("com.exteragram.messenger.components.SupporterBottomSheet")
         if sbs_cls:
@@ -728,7 +730,7 @@ def enable(ctx):
 
 def disable(ctx):
     _stop_event.set()
-    _remove_injected()
+    _remove_injected(ctx)
 
 
 def on_unload(ctx):

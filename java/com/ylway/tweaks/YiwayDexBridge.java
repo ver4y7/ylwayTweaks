@@ -211,4 +211,40 @@ public final class YiwayDexBridge {
             return false;
         }
     }
+
+    /**
+     * Pure-Java badge refresh avoiding Chaquopy varargs Long/Integer boxing bugs.
+     */
+    public static void notifyBadgesChanged() {
+        try {
+            Class<?> ucCls = Class.forName("org.telegram.messenger.UserConfig");
+            Class<?> ncCls = Class.forName("org.telegram.messenger.NotificationCenter");
+            Class<?> mcCls = Class.forName("org.telegram.messenger.MessagesController");
+            Method getUc = ucCls.getDeclaredMethod("getInstance", int.class);
+            Method isAct = ucCls.getDeclaredMethod("isClientActivated");
+            Method getNc = ncCls.getDeclaredMethod("getInstance", int.class);
+            int updateInterfacesId = ncCls.getField("updateInterfaces").getInt(null);
+            int mask = mcCls.getField("UPDATE_MASK_EMOJI_STATUS").getInt(null);
+            Method post = ncCls.getMethod("postNotificationName", int.class, Object[].class);
+            int maxAcc = 4;
+            try {
+                maxAcc = ucCls.getDeclaredField("MAX_ACCOUNT_COUNT").getInt(null);
+            } catch (Throwable ignored) {
+            }
+            for (int i = 0; i < maxAcc; i++) {
+                try {
+                    Object uc = getUc.invoke(null, i);
+                    if (uc != null && Boolean.TRUE.equals(isAct.invoke(uc))) {
+                        Object nc = getNc.invoke(null, i);
+                        if (nc != null) {
+                            post.invoke(nc, updateInterfacesId, new Object[]{Integer.valueOf(mask)});
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "notifyBadgesChanged warning: " + t.getMessage());
+        }
+    }
 }

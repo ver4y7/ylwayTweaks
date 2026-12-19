@@ -151,17 +151,17 @@ def enable(ctx):
             ctx.plugin.add_hook("TL_messages_deleteMessages")
             from java.lang import Class as JClass
             cmc_cls = JClass.forName("org.telegram.ui.Cells.ChatMessageCell")
-            mo_cls = JClass.forName("org.telegram.messenger.MessageObject")
-            gm_cls = JClass.forName("org.telegram.messenger.MessageObject$GroupedMessages")
             if cmc_cls is not None:
-                m = cmc_cls.getDeclaredMethod(
-                    "setMessageContent",
-                    mo_cls,
-                    gm_cls,
-                    Boolean.TYPE,
-                    Boolean.TYPE,
-                )
-                _hooks.append(ctx.plugin.hook_method(m, _CellHook(ctx), priority=100))
+                hooked = 0
+                for m in cmc_cls.getDeclaredMethods():
+                    if m.getName() == "setMessageContent":
+                        pts = m.getParameterTypes()
+                        if len(pts) >= 4 and "MessageObject" in pts[0].getName():
+                            m.setAccessible(True)
+                            _hooks.append(ctx.plugin.hook_method(m, _CellHook(ctx), priority=100))
+                            hooked += 1
+                if hooked == 0:
+                    log("[yiway_tweaks:msg_editor] no matching setMessageContent overload found")
         except Exception as e:
             log(f"[yiway_tweaks:msg_editor] hook warn: {e}")
     if not _menu_ids:

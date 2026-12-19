@@ -36,49 +36,52 @@ adb shell "su -c '
   chmod 600 $ELYX_DIR/archives/yiway_tweaks.elyx
 '"
 
-echo "[4/5] Enabling yiway_tweaks and disabling duplicates (files kept!)..."
-DUPS=(
-  async_bg
-  shareui_dkta
-  shareui_exterium
-  shareui_fservice
-  Cherry_Badges
-  anonymous_stickers
-  auto_marquee
-  cactus_export
-  hirez_photo
-  google_photo_picker
-  local_contact_override
-  LocalEditorPlus
-  pill_stack_to_header
-  relative_last_seen
-  shortcuts
-  zwyCompactPlugins
-  material_settings_list
-  link_guard
-)
-
-SED_EXPR=""
-for id in "${DUPS[@]}"; do
-  SED_EXPR+="s/name=\"plugin_enabled_${id}\" value=\"true\"/name=\"plugin_enabled_${id}\" value=\"false\"/g;"
-done
-
+echo "[4/5] Enabling yiway_tweaks, clearing safe mode, and disabling duplicates (files kept!)..."
+adb shell "su -c 'cat $PREFS'" > /tmp/yiway_prefs_in.xml
+python3 - <<'PY'
+import xml.etree.ElementTree as ET
+dups = {
+    "async_bg", "shareui_dkta", "shareui_exterium", "shareui_fservice",
+    "Cherry_Badges", "anonymous_stickers", "auto_marquee", "cactus_export",
+    "hirez_photo", "google_photo_picker", "local_contact_override",
+    "LocalEditorPlus", "pill_stack_to_header", "relative_last_seen",
+    "shortcuts", "zwyCompactPlugins", "material_settings_list", "link_guard",
+}
+tree = ET.parse("/tmp/yiway_prefs_in.xml")
+root = tree.getroot()
+found_yiway = False
+for el in root:
+    name = el.attrib.get("name", "")
+    if name == "plugin_enabled_yiway_tweaks":
+        el.attrib["value"] = "true"
+        found_yiway = True
+    elif name.startswith("plugin_enabled_") and name[len("plugin_enabled_"):] in dups:
+        el.attrib["value"] = "false"
+if not found_yiway:
+    el = ET.SubElement(root, "boolean", {"name": "plugin_enabled_yiway_tweaks", "value": "true"})
+ET.indent(tree, space="    ")
+tree.write("/tmp/yiway_prefs_out.xml", encoding="utf-8", xml_declaration=True)
+PY
+adb push /tmp/yiway_prefs_out.xml /data/local/tmp/yiway_prefs_out.xml >/dev/null
+rm -f /tmp/yiway_prefs_in.xml /tmp/yiway_prefs_out.xml
 adb shell "su -c '
   UID=\$(stat -c %u $PREFS)
   GID=\$(stat -c %g $PREFS)
-  sed -i \"$SED_EXPR\" $PREFS
-  if grep -q \"plugin_enabled_yiway_tweaks\" $PREFS; then
-    sed -i \"s/name=\\\"plugin_enabled_yiway_tweaks\\\" value=\\\"false\\\"/name=\\\"plugin_enabled_yiway_tweaks\\\" value=\\\"true\\\"/g\" $PREFS
-  else
-    sed -i \"s|</map>|    <boolean name=\\\"plugin_enabled_yiway_tweaks\\\" value=\\\"true\\\" />\\n</map>|\" $PREFS
-  fi
+  cp /data/local/tmp/yiway_prefs_out.xml $PREFS
+  rm -f /data/local/tmp/yiway_prefs_out.xml
   chown \$UID:\$GID $PREFS
   chmod 660 $PREFS
   restorecon $PREFS 2>/dev/null || true
+  EC=/data/user/0/$PKG/shared_prefs/exteraconfig.xml
+  if [ -f \"\$EC\" ]; then
+    EU=\$(stat -c %u \"\$EC\"); EG=\$(stat -c %g \"\$EC\")
+    sed -i '\''s/name=\"pluginsSafeMode\" value=\"true\"/name=\"pluginsSafeMode\" value=\"false\"/g'\'' \"\$EC\"
+    chown \$EU:\$EG \"\$EC\"; chmod 660 \"\$EC\"; restorecon \"\$EC\" 2>/dev/null || true
+  fi
 '"
 
 echo "[5/5] Launching exteraGram and checking startup logs..."
 adb shell "su -c 'logcat -c && monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1'"
-sleep 6
-adb shell "su -c 'echo PID=\$(pidof $PKG); logcat -d | grep -iE \"yiway_tweaks|FATAL|ANR|AndroidRuntime\" | tail -n 30'"
+sleep 8
+adb shell "su -c 'echo PID=\$(pidof $PKG); logcat -d | grep -iE \"yiway_tweaks|FATAL|ANR|ClassCast|msg_editor|BadgesController\" | tail -n 35'"
 echo "DONE!"
