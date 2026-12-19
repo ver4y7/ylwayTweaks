@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publish yiway_tweaks to GitHub after authenticating via `gh auth login`.
+# Publish ylwayTweaks to GitHub after authenticating via `gh auth login`.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -10,7 +10,7 @@ if ! gh auth status >/dev/null 2>&1; then
   exit 1
 fi
 
-REPO_NAME="${1:-yiway_tweaks}"
+REPO_NAME="${1:-ylwayTweaks}"
 GH_USER="$(gh api user -q .login)"
 echo "Authenticated as: $GH_USER"
 

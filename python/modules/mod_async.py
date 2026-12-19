@@ -127,7 +127,7 @@ def _ensure_hooks(ctx, svc):
             m.setAccessible(True)
             _hooks.append(ctx.plugin.hook_method(m, _AppPausedHook(svc)))
     except Exception as e:
-        log(f"[yiway_tweaks:async] setAppPaused hook warn: {e}")
+        log(f"[ylwayTweaks:async] setAppPaused hook warn: {e}")
 
     svc_cls = find_class("org.telegram.messenger.NotificationsService")
     if svc_cls:
@@ -151,7 +151,7 @@ def _ensure_hooks(ctx, svc):
             if res:
                 _hooks.extend(res if isinstance(res, (list, tuple, set)) else [res])
         except Exception as e:
-            log(f"[yiway_tweaks:async] startPushService hook warn: {e}")
+            log(f"[ylwayTweaks:async] startPushService hook warn: {e}")
 
 
 def get_status_badge(ctx) -> str:

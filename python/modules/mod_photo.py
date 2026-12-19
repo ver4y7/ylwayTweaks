@@ -49,6 +49,9 @@ class _ForceRezHook(MethodHook):
 def _gpp_dir():
     try:
         files_dir = str(ApplicationLoader.applicationContext.getFilesDir().getAbsolutePath())
+        bundled = os.path.join(files_dir, "plugins", "ElyxPlugins", "ylwayTweaks", "ylwayTweaks", "res", "gpp")
+        if os.path.isfile(os.path.join(bundled, "main.py")):
+            return bundled
         return os.path.join(files_dir, "plugins", "ElyxPlugins", "google_photo_picker")
     except Exception:
         return ""
@@ -73,10 +76,10 @@ def _load_gpp_lazy(ctx):
         inst = cls()
         inst.on_plugin_load()
         _gpp_instance[0] = inst
-        log("[yiway_tweaks:photo] Google Photo Picker loaded lazily")
+        log("[ylwayTweaks:photo] Google Photo Picker loaded lazily")
         return True
     except Exception as e:
-        log(f"[yiway_tweaks:photo] GPP lazy load warn: {e}")
+        log(f"[ylwayTweaks:photo] GPP lazy load warn: {e}")
         return False
 
 
@@ -104,7 +107,7 @@ def enable(ctx):
                 m = au.getClass().getDeclaredMethod("getPhotoSize", [Boolean.TYPE])
                 _hooks.append(ctx.plugin.hook_method(m, _ForceRezHook(ctx)))
             except Exception as e:
-                log(f"[yiway_tweaks:photo] getPhotoSize hook warn: {e}")
+                log(f"[ylwayTweaks:photo] getPhotoSize hook warn: {e}")
     if ctx.config.get_bool("photo_gpp_enabled", True):
         _load_gpp_lazy(ctx)
 

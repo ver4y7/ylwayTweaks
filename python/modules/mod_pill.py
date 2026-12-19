@@ -57,9 +57,9 @@ def enable(ctx):
             except Exception:
                 pass
         _loaded[0] = True
-        log("[yiway_tweaks:pill] pillstack.dex loaded")
+        log("[ylwayTweaks:pill] pillstack.dex loaded")
     except Exception as e:
-        log(f"[yiway_tweaks:pill] load warn: {e}")
+        log(f"[ylwayTweaks:pill] load warn: {e}")
 
 
 def disable(ctx):

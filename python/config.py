@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Unified configuration store and defaults for yiway_tweaks."""
+"""Unified configuration store and defaults for ylwayTweaks."""
 import json
 import os
 import time
 
-PLUGIN_ID = "yiway_tweaks"
+PLUGIN_ID = "ylwayTweaks"
 PLUGIN_VERSION = "1.0.0"
 
 DEFAULTS = {
@@ -63,7 +63,7 @@ DEFAULTS = {
     "cherry_refresh_hours": 2,
 
     # Plugin Export
-    "export_default_format": 0,      # 0=auto(.plugin/.elyx/.eaf), 1=bundle(.yiwaypkg zip)
+    "export_default_format": 0,      # 0=auto(.plugin/.elyx/.eaf), 1=bundle(.ylwaypkg zip)
     "export_include_settings": True,
     "export_include_data": True,
     "export_include_folders": True,
@@ -120,7 +120,7 @@ DEFAULTS = {
     # GitHub Sync
     "gh_mode": 0,                    # 0=local, 1=github
     "gh_owner": "",
-    "gh_repo": "yiway_tweaks",
+    "gh_repo": "ylwayTweaks",
     "gh_branch": "main",
 }
 
@@ -198,8 +198,8 @@ class ConfigStore:
         try:
             from org.telegram.messenger import ApplicationLoader
             ctx = ApplicationLoader.applicationContext
-            d = os.path.join(str(ctx.getFilesDir().getAbsolutePath()), "yiway_tweaks_data")
+            d = os.path.join(str(ctx.getFilesDir().getAbsolutePath()), "ylwayTweaks_data")
             os.makedirs(d, exist_ok=True)
             return d
         except Exception:
-            return "/sdcard/yiway_tweaks"
+            return "/sdcard/ylwayTweaks"

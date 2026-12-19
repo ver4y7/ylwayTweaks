@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Link Guard (optimized for yiway_tweaks).
+Link Guard (optimized for ylwayTweaks).
 Two memory/speed modes selectable in settings:
 - Mode 0 (Recommended): Lazy mmap binary index directly on disk (0 MB RAM while idle!)
   reusing link_guard_domains.lgdb with binary search without loading 6.2 MB into Python heap.
@@ -127,10 +127,10 @@ def _ensure_mmap_index():
                 "idx_count": idx_count,
                 "size_bytes": len(mm),
             }
-            log(f"[yiway_tweaks:link_guard] lazy mmap ready: {count} domains (0 MB heap)")
+            log(f"[ylwayTweaks:link_guard] lazy mmap ready: {count} domains (0 MB heap)")
             return _db_meta[0]
         except Exception as e:
-            log(f"[yiway_tweaks:link_guard] mmap err: {e}")
+            log(f"[ylwayTweaks:link_guard] mmap err: {e}")
             return None
 
 

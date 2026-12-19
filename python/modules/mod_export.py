@@ -3,12 +3,12 @@
 Plugin Export (upgraded Cactus Export replacement — zero remote GitHub DEX!).
 Supports:
 - Exporting .plugin, .elyx, and .eaf plugins
-- Full bundle (.yiwaypkg ZIP) with:
+- Full bundle (.ylwaypkg ZIP) with:
   * plugin source / directory / archive
   * exact shared_prefs/plugin_settings.xml keys belonging to that plugin
   * plugin data directories (ElyxPlugins/<id>, cache/<id>*, plugin_data/<id>*, etc.)
   * SHA-256 integrity manifest
-- Safe local import of .yiwaypkg, .plugin, .elyx, .eaf
+- Safe local import of .ylwaypkg, .yiwaypkg (legacy), .plugin, .elyx, .eaf
 """
 import hashlib
 import json
@@ -42,7 +42,7 @@ def _get_dirs():
     plugins_dir = os.path.join(files_dir, "plugins")
     prefs_path = os.path.join(os.path.dirname(files_dir), "shared_prefs", "plugin_settings.xml")
     ext_dir = ctx.getExternalFilesDir(None)
-    export_dir = os.path.join(str(ext_dir.getAbsolutePath()) if ext_dir else "/sdcard", "yiway_exports")
+    export_dir = os.path.join(str(ext_dir.getAbsolutePath()) if ext_dir else "/sdcard", "ylway_exports")
     os.makedirs(export_dir, exist_ok=True)
     return files_dir, plugins_dir, prefs_path, export_dir
 
@@ -99,7 +99,7 @@ def _extract_plugin_settings(prefs_path: str, pid: str) -> dict:
             if k == en_key or k.startswith(prefix):
                 out[k] = {"tag": elem.tag, "value": elem.attrib.get("value"), "text": elem.text}
     except Exception as e:
-        log(f"[yiway_tweaks:export] prefs read warn: {e}")
+        log(f"[ylwayTweaks:export] prefs read warn: {e}")
     return out
 
 
@@ -173,7 +173,7 @@ def export_plugin(ctx, item: dict, bundle_mode: bool = True, send_to_saved: bool
             out_path = os.path.join(export_dir, f"{pid}_{ts}{ext}")
             shutil.copyfile(primary, out_path)
     else:
-        out_path = os.path.join(export_dir, f"{pid}_{ts}.yiwaypkg")
+        out_path = os.path.join(export_dir, f"{pid}_{ts}.ylwaypkg")
         checksums = {}
         manifest = {
             "schema": 1,
@@ -201,16 +201,16 @@ def export_plugin(ctx, item: dict, bundle_mode: bool = True, send_to_saved: bool
                     rel = os.path.relpath(ep, os.path.dirname(files_dir)).replace("\\", "/")
                     _add_path_to_zip(zf, ep, f"data/{rel}", checksums)
                     manifest["extras"].append(rel)
-            zf.writestr("yiway_manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
+            zf.writestr("ylway_manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
 
     if send_to_saved:
         try:
             me = ApplicationLoader.applicationContext
             from org.telegram.messenger import UserConfig
             my_id = int(UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId())
-            send_document(my_id, out_path, caption=f"yiway_tweaks export: {pid}")
+            send_document(my_id, out_path, caption=f"ylwayTweaks export: {pid}")
         except Exception as e:
-            log(f"[yiway_tweaks:export] send_document warn: {e}")
+            log(f"[ylwayTweaks:export] send_document warn: {e}")
     return out_path
 
 
@@ -222,18 +222,19 @@ def import_bundle(ctx, pkg_path: str) -> str:
 
     with zipfile.ZipFile(pkg_path, "r") as zf:
         names = zf.namelist()
-        if "yiway_manifest.json" not in names:
+        manifest_name = "ylway_manifest.json" if "ylway_manifest.json" in names else ("yiway_manifest.json" if "yiway_manifest.json" in names else None)
+        if manifest_name is None:
             # Plain .elyx fallback copy
             dst = os.path.join(plugins_dir, "ElyxPlugins", "archives", os.path.basename(pkg_path))
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(pkg_path, dst)
             return f"archive -> {dst}"
-        manifest = json.loads(zf.read("yiway_manifest.json").decode("utf-8"))
+        manifest = json.loads(zf.read(manifest_name).decode("utf-8"))
         pid = manifest.get("plugin_id", "unknown")
         checksums = manifest.get("sha256", {})
         restored = 0
         for name in names:
-            if name == "yiway_manifest.json" or name.endswith("/"):
+            if name == manifest_name or name.endswith("/"):
                 continue
             # Path traversal guard
             if ".." in name.split("/"):
@@ -295,10 +296,10 @@ def _open_import_picker(ctx):
         return
     ru = get_lang() == "ru"
     _, _, _, export_dir = _get_dirs()
-    files = sorted(f for f in os.listdir(export_dir) if f.endswith((".yiwaypkg", ".elyx", ".plugin", ".eaf")))
+    files = sorted(f for f in os.listdir(export_dir) if f.endswith((".ylwaypkg", ".yiwaypkg", ".elyx", ".plugin", ".eaf")))
     if not files:
         BulletinHelper.show_info(
-            (f"В папке yiway_exports пусто" if ru else "No archives in yiway_exports"),
+            (f"В папке ylway_exports пусто" if ru else "No archives in ylway_exports"),
             frag,
         )
         return
@@ -344,7 +345,7 @@ def build_settings(ctx, sheet):
     sheet.add_selector(
         "export_default_format",
         "Формат по умолчанию" if ru else "Default format",
-        ["Файл (.plugin/.elyx/.eaf)", "Полный бэкап (.yiwaypkg)"] if ru else ["Single file", "Full bundle (.yiwaypkg)"],
+        ["Файл (.plugin/.elyx/.eaf)", "Полный бэкап (.ylwaypkg)"] if ru else ["Single file", "Full bundle (.ylwaypkg)"],
         default=1,
     )
     sheet.add_switch(
@@ -374,12 +375,12 @@ def build_settings(ctx, sheet):
     )
     sheet.add_action(
         "Экспорт с настройками и папками" if ru else "Export with settings & folders",
-        "Создаёт .yiwaypkg с SHA-256 проверкой" if ru else "Creates .yiwaypkg with SHA-256 manifest",
+        "Создаёт .ylwaypkg с SHA-256 проверкой" if ru else "Creates .ylwaypkg with SHA-256 manifest",
         on_click=lambda: _open_export_picker(ctx, bundle_mode=True),
         accent=True,
     )
     sheet.add_action(
         "Импортировать архив" if ru else "Import archive",
-        "Из yiway_exports" if ru else "From yiway_exports folder",
+        "Из ylway_exports" if ru else "From ylway_exports folder",
         on_click=lambda: _open_import_picker(ctx),
     )

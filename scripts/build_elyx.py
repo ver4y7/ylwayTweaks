@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Build script for yiway_tweaks.elyx:
+Build script for ylwayTweaks.elyx:
 1. Compiles java/com/ylway/tweaks/*.java with javac --release 11
 2. Converts .class files to classes.dex with d8 --min-api 26
 3. Bundles classes.dex + msl.dex + pillstack.dex + Python package + Elyx strings
-   into build/yiway_tweaks.elyx
+   into build/ylwayTweaks.elyx
 """
 import os
 import shutil
@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
 CLASSES = BUILD / "classes"
 DEX_DIR = BUILD / "dex"
-OUT_ELYX = BUILD / "yiway_tweaks.elyx"
+OUT_ELYX = BUILD / "ylwayTweaks.elyx"
 
 DEFAULT_SDK = Path("/home/ver4y/plugins/_sdk")
 DEFAULT_JAVAC = Path("/home/ver4y/.local/share/mise/installs/java/17/bin/javac")
@@ -75,7 +75,7 @@ def main():
 
     entry_stub = (
         "# -*- coding: utf-8 -*-\n"
-        "from .yiway_pkg.main import (\n"
+        "from .ylway_pkg.main import (\n"
         "    YiwayTweaksPlugin, plugin,\n"
         "    __id__, __name__, __description__, __author__, __version__,\n"
         "    __app_version__, __sdk_version__,\n"
@@ -84,36 +84,44 @@ def main():
 
     with zipfile.ZipFile(OUT_ELYX, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for d in (
-            "yiway_tweaks/",
-            "yiway_tweaks/res/",
-            "yiway_tweaks/src/",
-            "yiway_tweaks/src/yiway_pkg/",
-            "yiway_tweaks/src/yiway_pkg/modules/",
-            "yiway_tweaks/strings/",
+            "ylwayTweaks/",
+            "ylwayTweaks/res/",
+            "ylwayTweaks/src/",
+            "ylwayTweaks/src/ylway_pkg/",
+            "ylwayTweaks/src/ylway_pkg/modules/",
+            "ylwayTweaks/strings/",
         ):
             zi = zipfile.ZipInfo(d)
             zi.external_attr = (0o40755 << 16) | 0x10
             zf.writestr(zi, b"")
 
         zf.write(ROOT / "refmap.yml", "refmap.yml")
-        zf.write(ROOT / "metainfo.yml", "yiway_tweaks/meta.yml")
-        zf.write(dex_path, "yiway_tweaks/res/classes.dex")
+        zf.write(ROOT / "metainfo.yml", "ylwayTweaks/meta.yml")
+        zf.write(dex_path, "ylwayTweaks/res/classes.dex")
 
         # Bundled lazy sub-DEXes
         for sub_dex in sorted((ROOT / "assets" / "dex").glob("*.dex")):
-            zf.write(sub_dex, f"yiway_tweaks/res/{sub_dex.name}")
+            zf.write(sub_dex, f"ylwayTweaks/res/{sub_dex.name}")
+
+        # Bundled Google Photo Picker assets (so standalone plugin can be deleted safely!)
+        gpp_root = ROOT / "assets" / "gpp"
+        if gpp_root.is_dir():
+            for gf in sorted(gpp_root.rglob("*")):
+                if gf.is_file() and "__pycache__" not in gf.parts:
+                    rel = gf.relative_to(gpp_root).as_posix()
+                    zf.write(gf, f"ylwayTweaks/res/gpp/{rel}")
 
         # Elyx built-in localization files
         for yml in sorted((ROOT / "assets").glob("strings_*.yml")):
-            zf.write(yml, f"yiway_tweaks/strings/{yml.name}")
+            zf.write(yml, f"ylwayTweaks/strings/{yml.name}")
 
-        # Top-level Elyx entrypoint stub importing unique package yiway_pkg
-        zf.writestr("yiway_tweaks/src/main.py", entry_stub.encode("utf-8"))
+        # Top-level Elyx entrypoint stub importing unique package ylway_pkg
+        zf.writestr("ylwayTweaks/src/main.py", entry_stub.encode("utf-8"))
 
-        # Python modules under unique package yiway_pkg (zero relative-import issues!)
+        # Python modules under unique package ylway_pkg (zero relative-import issues!)
         for pyf in sorted((ROOT / "python").rglob("*.py")):
             rel = pyf.relative_to(ROOT / "python").as_posix()
-            zf.write(pyf, f"yiway_tweaks/src/yiway_pkg/{rel}")
+            zf.write(pyf, f"ylwayTweaks/src/ylway_pkg/{rel}")
 
     size_kb = OUT_ELYX.stat().st_size / 1024.0
     print(f"BUILD SUCCESS: {OUT_ELYX} ({size_kb:.1f} KB)")

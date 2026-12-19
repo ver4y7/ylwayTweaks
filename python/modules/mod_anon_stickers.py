@@ -69,7 +69,7 @@ def enable(ctx):
                     m.setAccessible(True)
                     _hooks.append(ctx.plugin.hook_method(m, _SendHook(ctx)))
     except Exception as e:
-        log(f"[yiway_tweaks:anon_stickers] hook warn: {e}")
+        log(f"[ylwayTweaks:anon_stickers] hook warn: {e}")
 
 
 def disable(ctx):

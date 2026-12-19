@@ -36,7 +36,7 @@ def _pin_shortcut(pid: str, title: str):
         info = ShortcutInfo.Builder(ctx, f"yiway_sc_{pid}").setShortLabel(title[:24]).setLongLabel(title).setIcon(icon).setIntent(intent).build()
         return bool(sm.requestPinShortcut(info, None))
     except Exception as e:
-        log(f"[yiway_tweaks:shortcuts] pin err: {e}")
+        log(f"[ylwayTweaks:shortcuts] pin err: {e}")
         return False
 
 
@@ -74,7 +74,7 @@ def _open_plugin_picker(ctx):
         b.setNegativeButton(tr("cancel"), None)
         b.show()
     except Exception as e:
-        log(f"[yiway_tweaks:shortcuts] picker err: {e}")
+        log(f"[ylwayTweaks:shortcuts] picker err: {e}")
 
 
 def get_status_badge(ctx) -> str:
@@ -103,6 +103,6 @@ def build_settings(ctx, sheet):
         accent=True,
     )
     sheet.add_action(
-        "Ярлык на yiway_tweaks" if ru else "Pin yiway_tweaks shortcut",
-        on_click=lambda: _pin_shortcut("yiway_tweaks", "yiway_tweaks"),
+        "Ярлык на ylwayTweaks" if ru else "Pin ylwayTweaks shortcut",
+        on_click=lambda: _pin_shortcut("ylwayTweaks", "ylwayTweaks"),
     )

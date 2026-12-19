@@ -95,6 +95,7 @@ _dto_ctor = [None]
 _bi_ctor = [None]
 _profile_status_supporter = [None]
 _badges_ctrl_instance = [None]
+_hint_field = [None]
 
 
 def _get_cache_paths():
@@ -143,7 +144,7 @@ def _load_cache():
             if _cherry_map:
                 break
         except Exception as e:
-            log(f"[yiway_tweaks:cherry] cache load warn: {e}")
+            log(f"[ylwayTweaks:cherry] cache load warn: {e}")
 
 
 def _save_cache():
@@ -155,11 +156,11 @@ def _save_cache():
             json.dump(serial, f)
         os.replace(tmp, v2_path)
     except Exception as e:
-        log(f"[yiway_tweaks:cherry] cache save warn: {e}")
+        log(f"[ylwayTweaks:cherry] cache save warn: {e}")
 
 
 def _fetch_id_list(url: str):
-    req = urllib.request.Request(url, headers={"User-Agent": "yiway_tweaks/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "ylwayTweaks/1.0"})
     with urllib.request.urlopen(req, timeout=15) as resp:
         text = resp.read().decode("utf-8", errors="ignore")
     out = []
@@ -188,9 +189,9 @@ def _refresh_cherry_remote(ctx):
             _cherry_map.update(new_map)
             _save_cache()
             _inject_badges(ctx)
-            log(f"[yiway_tweaks:cherry] synced {len(new_map)} cherry supporters")
+            log(f"[ylwayTweaks:cherry] synced {len(new_map)} cherry supporters")
     except Exception as e:
-        log(f"[yiway_tweaks:cherry] sync err: {e}")
+        log(f"[ylwayTweaks:cherry] sync err: {e}")
     finally:
         _updating[0] = False
 
@@ -239,7 +240,7 @@ def _init_reflection():
         _profile_status_supporter[0] = ps_cls.getField("SUPPORTER").get(None)
         return True
     except Exception as e:
-        log(f"[yiway_tweaks:cherry] reflection init warn: {e}")
+        log(f"[ylwayTweaks:cherry] reflection init warn: {e}")
         return False
 
 
@@ -263,7 +264,7 @@ def _notify_badges_changed(ctx=None):
                         arr,
                     )
         except Exception as e:
-            log(f"[yiway_tweaks:cherry] notify warn: {e}")
+            log(f"[ylwayTweaks:cherry] notify warn: {e}")
     run_on_ui_thread(_run)
 
 
@@ -288,13 +289,33 @@ def _inject_badges(ctx):
 
     preserve_custom = ctx.config.get_bool("cherry_preserve_custom", True)
     show_dual = ctx.config.get_bool("cherry_show_dual_icons", True)
+    injected_docs = (
+        EMOJI_DUAL_STD,
+        EMOJI_DUAL_EPIC,
+        EMOJI_CHERRY_STD,
+        EMOJI_CHERRY_EPIC,
+        EMOJI_CHERRY_DEV,
+    )
+    dual_n = 0
+    only_n = 0
+    pres_n = 0
+    err_n = 0
+    logged_errs = 0
+
+    bridge = ctx.get_java_class("com.ylway.tweaks.YiwayDexBridge")
 
     for uid, info in list(_cherry_map.items()):
         j_uid = JLong.valueOf(int(uid))
         tier = info["tier"]
         try:
-            if uid not in _injected_originals:
-                _injected_originals[uid] = cmap.get(j_uid)
+            cur = cmap.get(j_uid)
+            cur_doc = 0
+            if cur is not None:
+                cb = cur.getBadge()
+                cur_doc = int(cb.getDocumentId()) if cb is not None else 0
+            # Refresh saved original whenever ETG puts a fresh real entry (handles cold-start race & applySync!)
+            if uid not in _injected_originals or (cur is not None and cur_doc not in injected_docs):
+                _injected_originals[uid] = cur
             orig = _injected_originals[uid]
 
             if orig is not None:
@@ -304,26 +325,57 @@ def _inject_badges(ctx):
                 # ALWAYS preserve DEVELOPER and custom $50 donor badges!
                 if orig_status == "DEVELOPER":
                     cmap.put(j_uid, orig)
+                    pres_n += 1
                     continue
                 if preserve_custom and orig_doc not in (0, ETG_SUPPORTER_DOC):
                     cmap.put(j_uid, orig)
+                    pres_n += 1
                     continue
                 # Standard ETG arrow supporter + Cherry -> DUAL icon!
                 if show_dual:
                     dual_id = EMOJI_DUAL_EPIC if tier == 2 else EMOJI_DUAL_STD
-                    new_dto = dto_c.newInstance(JLong.valueOf(dual_id), orig_badge.getText() if orig_badge else None)
-                    new_bi = bi_c.newInstance(new_dto, orig.getStatus(), JBoolean.valueOf(bool(orig.getCanChangeBadge())), orig.getNumber())
-                    cmap.put(j_uid, new_bi)
+                    orig_txt = orig_badge.getText() if orig_badge is not None else None
+                    orig_num_obj = orig.getNumber()
+                    has_num = orig_num_obj is not None
+                    num_val = int(orig_num_obj) if has_num else 0
+                    if bridge is not None:
+                        new_bi = bridge.createBadgeInfo(
+                            dto_c, bi_c, int(dual_id), orig_txt, orig.getStatus(),
+                            bool(orig.getCanChangeBadge()), num_val, bool(has_num),
+                        )
+                    else:
+                        new_dto = dto_c.newInstance(JLong.valueOf(int(dual_id)), orig_txt)
+                        new_bi = bi_c.newInstance(
+                            new_dto, orig.getStatus(), JBoolean.valueOf(bool(orig.getCanChangeBadge())),
+                            JInteger.valueOf(num_val) if has_num else None,
+                        )
+                    if new_bi is not None:
+                        cmap.put(j_uid, new_bi)
+                        dual_n += 1
+                    else:
+                        err_n += 1
                 else:
                     cmap.put(j_uid, orig)
+                    pres_n += 1
             else:
                 # Cherry-only user
                 ch_emoji = EMOJI_CHERRY_DEV if tier == 3 else (EMOJI_CHERRY_EPIC if tier == 2 else EMOJI_CHERRY_STD)
-                new_dto = dto_c.newInstance(JLong.valueOf(ch_emoji), None)
-                new_bi = bi_c.newInstance(new_dto, ps_sup, JBoolean.FALSE, None)
-                cmap.put(j_uid, new_bi)
-        except Exception:
-            pass
+                if bridge is not None:
+                    new_bi = bridge.createBadgeInfo(dto_c, bi_c, int(ch_emoji), None, ps_sup, False, 0, False)
+                else:
+                    new_dto = dto_c.newInstance(JLong.valueOf(int(ch_emoji)), None)
+                    new_bi = bi_c.newInstance(new_dto, ps_sup, JBoolean.FALSE, None)
+                if new_bi is not None:
+                    cmap.put(j_uid, new_bi)
+                    only_n += 1
+                else:
+                    err_n += 1
+        except Exception as e:
+            err_n += 1
+            if logged_errs < 3:
+                logged_errs += 1
+                log(f"[ylwayTweaks:cherry] inject err uid={uid}: {e}")
+    log(f"[ylwayTweaks:cherry] injected dual={dual_n} only={only_n} preserved={pres_n} errs={err_n}")
     _notify_badges_changed(ctx)
 
 
@@ -454,7 +506,7 @@ def _show_dual_3d_sheet(ctx, frag, user, etg_meta, ch_info):
     is_epic = (ch_info["tier"] == 2)
     is_ch_dev = (ch_info["tier"] == 3)
     ch_doc = EMOJI_CHERRY_DEV if is_ch_dev else (EMOJI_CHERRY_EPIC if is_epic else EMOJI_CHERRY_STD)
-    cherry_col = 0xFF3F8CFF if is_epic else 0xFFE53935
+    cherry_col = -12612353 if is_epic else -1754827  # 0xFF3F8CFF / 0xFFE53935 signed int32
     etg_col = accent_color()
 
     is_side_by_side = bool(etg_meta["is_custom"] or etg_meta["is_dev"])
@@ -474,7 +526,7 @@ def _show_dual_3d_sheet(ctx, frag, user, etg_meta, ch_info):
     handle.setBackground(h_bg)
     root.addView(handle, LinearLayout.LayoutParams(_dp(40), _dp(4.5)))
 
-    # 3D Header View
+    # 3D Header View (handles: Arrow+Cherry, Custom/Dev+Cherry, AND Cherry-only!)
     badge_java = ctx.get_java_class("com.ylway.tweaks.YiwayDualBadgeView")
     if badge_java is not None:
         try:
@@ -482,14 +534,19 @@ def _show_dual_3d_sheet(ctx, frag, user, etg_meta, ch_info):
                 hdr = badge_java.createSideBySideHeader(
                     act, account, int(etg_meta["doc_id"]), int(ch_doc), int(etg_col), bool(is_epic)
                 )
-            else:
+            elif etg_meta["has_etg"]:
                 dual_doc = EMOJI_DUAL_EPIC if is_epic else EMOJI_DUAL_STD
                 hdr = badge_java.createCombined3DHeader(
                     act, account, int(dual_doc), int(etg_col), bool(is_epic)
                 )
+            else:
+                # Cherry-only supporter (no exteraGram arrow)
+                hdr = badge_java.createCombined3DHeader(
+                    act, account, int(ch_doc), int(cherry_col), bool(is_epic)
+                )
             root.addView(hdr)
         except Exception as e:
-            log(f"[yiway_tweaks:cherry] 3D header warn: {e}")
+            log(f"[ylwayTweaks:cherry] 3D header warn: {e}")
 
     # Side-by-side labels & #numbers directly under icons
     pills_row = LinearLayout(act)
@@ -628,7 +685,7 @@ class _OpenProfileBadgeHook(MethodHook):
             else:
                 run_on_ui_thread(lambda: _show_dual_3d_sheet(self.ctx, frag, user, etg_meta, ch_info))
         except Exception as e:
-            log(f"[yiway_tweaks:cherry] openProfileBadge hook warn: {e}")
+            log(f"[ylwayTweaks:cherry] openProfileBadge hook warn: {e}")
 
 
 class _SupporterAlertHook(MethodHook):
@@ -656,8 +713,26 @@ class _SupporterAlertHook(MethodHook):
             pass
 
 
+class _BadgeHintHasNumberHook(MethodHook):
+    """Allows profile floating bubble to appear for Cherry-only supporters too!"""
+    def __init__(self, ctx):
+        self.ctx = ctx
+
+    def after_hooked_method(self, param):
+        if bool(param.getResult()):
+            return
+        if not self.ctx.config.get_bool(ENABLED_KEY, True) or not self.ctx.config.get_bool("cherry_profile_counter", True):
+            return
+        try:
+            uid = _get_peer_id(param.args[0])
+            if uid in _cherry_map:
+                param.setResult(JBoolean.TRUE)
+        except Exception:
+            pass
+
+
 class _BadgeHintSetHook(MethodHook):
-    """Appends Cherry counter to profile floating SupporterBadgeHint bubble!"""
+    """Appends Cherry counter to profile floating SupporterBadgeHint bubble (and supports Cherry-only)!"""
     def __init__(self, ctx):
         self.ctx = ctx
 
@@ -672,9 +747,11 @@ class _BadgeHintSetHook(MethodHook):
             ch_info = _cherry_map.get(uid)
             if not ch_info:
                 return
-            f_hint = param.thisObject.getClass().getDeclaredField("hint")
-            f_hint.setAccessible(True)
-            hint_view = f_hint.get(param.thisObject)
+            if _hint_field[0] is None:
+                f = param.thisObject.getClass().getDeclaredField("hint")
+                f.setAccessible(True)
+                _hint_field[0] = f
+            hint_view = _hint_field[0].get(param.thisObject)
             if hint_view is None:
                 return
             etg_meta = _get_orig_etg_meta(uid)
@@ -692,8 +769,8 @@ class _BadgeHintSetHook(MethodHook):
 def _install_hooks(ctx):
     if _hooks:
         return
-    # Note: exteraGram 13.4.6 explicitly refuses hooking BadgesController.openProfileBadge;
-    # SupporterBottomSheet.showAlert & SupporterBadgeHint.set cover both badge sheet & profile counter!
+    # Note: exteraGram 13.4.6 explicitly refuses hooking BadgesController.{openProfileBadge,showBadgeBulletin}
+    # and ApiBadgeSource.applySync. We hook SupporterBottomSheet.showAlert & SupporterBadgeHint.{set,hasNumber}.
     try:
         sbs_cls = JClass.forName("com.exteragram.messenger.components.SupporterBottomSheet")
         if sbs_cls:
@@ -701,16 +778,17 @@ def _install_hooks(ctx):
             if r:
                 _hooks.extend(r if isinstance(r, (list, tuple, set)) else [r])
     except Exception as e:
-        log(f"[yiway_tweaks:cherry] hook SupporterBottomSheet warn: {e}")
+        log(f"[ylwayTweaks:cherry] hook SupporterBottomSheet warn: {e}")
 
     try:
         hint_cls = JClass.forName("com.exteragram.messenger.components.supporter.SupporterBadgeHint")
         if hint_cls:
-            r = ctx.plugin.hook_all_methods(hint_cls, "set", _BadgeHintSetHook(ctx))
-            if r:
-                _hooks.extend(r if isinstance(r, (list, tuple, set)) else [r])
+            for mn, hk in (("set", _BadgeHintSetHook(ctx)), ("hasNumber", _BadgeHintHasNumberHook(ctx))):
+                r = ctx.plugin.hook_all_methods(hint_cls, mn, hk)
+                if r:
+                    _hooks.extend(r if isinstance(r, (list, tuple, set)) else [r])
     except Exception as e:
-        log(f"[yiway_tweaks:cherry] hook SupporterBadgeHint warn: {e}")
+        log(f"[ylwayTweaks:cherry] hook SupporterBadgeHint warn: {e}")
 
 
 def get_status_badge(ctx) -> str:

@@ -31,16 +31,69 @@ TITLE_KEY = "t_zwy_title"
 DESC_KEY = "t_zwy_desc"
 
 PLUGIN_CELL_CLASS = "com.exteragram.messenger.plugins.ui.components.PluginCell"
-TOGGLE_TAG = "yiway_zwy_compact_toggle"
+TOGGLE_TAG = "ylway_zwy_compact_toggle"
 ANIM_MS = 280
 WRAP_CONTENT = -2
 
 _expanded_ids = set()
 _animators = {}
 _hooks = []
+_field_cache = {}
+_err_count = [0]
 _msl_loader = [None]
 _msl_core = [None]
 _msl_sync = [None]
+
+
+def _log_once(msg: str):
+    if _err_count[0] < 5:
+        _err_count[0] += 1
+        log(f"[ylwayTweaks:zwy] {msg}")
+
+
+def _get_field(obj, fname: str):
+    try:
+        v = get_private_field(obj, fname)
+        if v is not None:
+            return v
+    except Exception:
+        pass
+    try:
+        cls = obj.getClass()
+        key = (str(cls.getName()), fname)
+        f = _field_cache.get(key)
+        if f is None:
+            c = cls
+            while c is not None:
+                try:
+                    f = c.getDeclaredField(fname)
+                    f.setAccessible(True)
+                    _field_cache[key] = f
+                    break
+                except Exception:
+                    c = c.getSuperclass()
+        if f is not None:
+            return f.get(obj)
+    except Exception as e:
+        _log_once(f"field {fname} err: {e}")
+    return None
+
+
+def _resolve_chevron_res(ctx) -> int:
+    try:
+        res = ctx.getResources()
+        pkg = ctx.getPackageName()
+        for name in ("arrow_more", "msg_arrow_down", "ic_arrow_drop_down", "acc_down", "msg_expand"):
+            rid = int(res.getIdentifier(name, "drawable", pkg))
+            if rid != 0:
+                return rid
+    except Exception:
+        pass
+    try:
+        from android import R as AndroidR
+        return int(AndroidR.drawable.arrow_down_float)
+    except Exception:
+        return 0
 
 
 class _AnimUpd(dynamic_proxy(ValueAnimator.AnimatorUpdateListener)):
@@ -59,7 +112,7 @@ def _get_collapsible(cell):
     out = []
     for fname in ("descriptionView", "requirementsLayout"):
         try:
-            v = get_private_field(cell, fname)
+            v = _get_field(cell, fname)
             if v is not None:
                 if fname == "descriptionView" and not str(v.getText() or "").strip():
                     continue
@@ -101,7 +154,7 @@ def _measure(views):
 
 
 def _toggle_cell(cell):
-    plugin_obj = get_private_field(cell, "plugin")
+    plugin_obj = _get_field(cell, "plugin")
     views = _get_collapsible(cell)
     if plugin_obj is None or not views:
         return
@@ -132,28 +185,48 @@ def _toggle_cell(cell):
 
 def _attach_compact_button(cell):
     try:
-        plugin_obj = get_private_field(cell, "plugin")
+        plugin_obj = _get_field(cell, "plugin")
         if plugin_obj is None:
             return
         if plugin_obj.hasError() or plugin_obj.isNotResponding():
             return
-        views = _get_collapsible(cell)
-        existing = cell.findViewWithTag(TOGGLE_TAG)
         pid = str(plugin_obj.getId())
         is_exp = pid in _expanded_ids
+        views = _get_collapsible(cell)
+        existing = cell.findViewWithTag(TOGGLE_TAG)
 
         if existing is None and views:
-            header = get_private_field(cell, "headerLayout")
-            if header is None:
+            # Place inside bottom action bar (share/open/pin/settings row) to avoid Switch overlap
+            target_row = None
+            try:
+                root_ll = cell.getChildAt(0)
+                if root_ll is not None and int(root_ll.getChildCount()) >= 5:
+                    cand = root_ll.getChildAt(4)
+                    if isinstance(cand, ViewGroup):
+                        target_row = cand
+            except Exception:
+                pass
+            if target_row is None:
+                target_row = _get_field(cell, "headerLayout")
+            if target_row is None:
                 return
             btn = ImageView(cell.getContext())
             btn.setTag(TOGGLE_TAG)
             btn.setScaleType(ImageView.ScaleType.CENTER)
-            btn.setImageResource(R.drawable.msg_arrow_down)
+            rid = _resolve_chevron_res(cell.getContext())
+            if rid != 0:
+                btn.setImageResource(rid)
             col = Theme.getColor(Theme.key_windowBackgroundWhiteGrayIcon)
             btn.setColorFilter(PorterDuffColorFilter(col, PorterDuff.Mode.SRC_IN))
+            try:
+                sel = Theme.createSelectorDrawable(
+                    Theme.getColor(Theme.key_dialogButtonSelector), 1, AndroidUtilities.dp(20)
+                )
+                btn.setBackground(sel)
+            except Exception:
+                pass
             btn.setOnClickListener(OnClickListener(lambda _v, c=cell: _toggle_cell(c)))
-            header.addView(btn, LayoutHelper.createLinear(28, 28, Gravity.CENTER_VERTICAL, 2, 0, 2, 0))
+            target_row.addView(btn, LayoutHelper.createLinear(40, 40, Gravity.CENTER_VERTICAL, 0, 0, 4, 0))
             existing = btn
 
         if existing is not None:
@@ -163,8 +236,8 @@ def _attach_compact_button(cell):
         for v in views:
             v.setVisibility(View.VISIBLE if is_exp else View.GONE)
             v.setAlpha(1.0)
-    except Exception:
-        pass
+    except Exception as e:
+        _log_once(f"attach err: {e}")
 
 
 class _PluginCellSetHook(MethodHook):
@@ -220,10 +293,10 @@ def _load_msl(ctx):
         _msl_core[0] = core
         _msl_sync[0] = cl.loadClass("org.zwylair.msldex.SettingsSyncManager")
         _sync_msl_settings(ctx)
-        log("[yiway_tweaks:zwy] MaterialSettingsList DEX loaded (no ZwyLib!)")
+        log("[ylwayTweaks:zwy] MaterialSettingsList DEX loaded (no ZwyLib!)")
         return True
     except Exception as e:
-        log(f"[yiway_tweaks:zwy] MSL DEX load warn: {e}")
+        log(f"[ylwayTweaks:zwy] MSL DEX load warn: {e}")
         return False
 
 
@@ -250,11 +323,15 @@ def get_status_badge(ctx) -> str:
 
 def enable(ctx):
     if ctx.config.get_bool("zwy_compact_enabled", True) and not _hooks:
-        pc_cls = find_class(PLUGIN_CELL_CLASS)
-        if pc_cls:
-            r = ctx.plugin.hook_all_methods(pc_cls, "set", _PluginCellSetHook(ctx))
-            if r:
-                _hooks.extend(r if isinstance(r, (list, tuple, set)) else [r])
+        try:
+            from java.lang import Class as JClass
+            pc_cls = JClass.forName(PLUGIN_CELL_CLASS)
+            if pc_cls is not None:
+                r = ctx.plugin.hook_all_methods(pc_cls, "set", _PluginCellSetHook(ctx))
+                if r:
+                    _hooks.extend(r if isinstance(r, (list, tuple, set)) else [r])
+        except Exception as e:
+            log(f"[ylwayTweaks:zwy] compact hook warn: {e}")
     if ctx.config.get_bool("zwy_msl_enabled", False):
         _load_msl(ctx)
 

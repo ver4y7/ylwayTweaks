@@ -1,7 +1,7 @@
 {
   "schema": 2,
-  "plugin_id": "yiway_tweaks",
-  "plugin_name": "yiway_tweaks",
+  "plugin_id": "ylwayTweaks",
+  "plugin_name": "ylwayTweaks",
   "author": "@ylway",
   "version": "1.0.0",
   "updated_at": "2026-12-19",
@@ -9,9 +9,9 @@
   "repo": {
     "provider": "github",
     "owner": "",
-    "name": "yiway_tweaks",
+    "name": "ylwayTweaks",
     "branch": "main",
-    "release_asset": "yiway_tweaks.elyx"
+    "release_asset": "ylwayTweaks.elyx"
   },
   "modules": [
     {"id": "async", "title_key": "t_async_title", "desc_key": "t_async_desc", "default": true, "native": true},

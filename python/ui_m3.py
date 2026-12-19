@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Material Design 3 Expressive UI framework for yiway_tweaks.
+Material Design 3 Expressive UI framework for ylwayTweaks.
 Modeled directly on hs6 (Header Settings M3eButtonGroupView):
 - Zero outlines/strokes on cards, toggles, pills, and buttons
 - Connected cards: 20dp outer top/bottom, 6dp inner corners, 2dp gap
@@ -70,11 +70,16 @@ def is_dark() -> bool:
         return True
 
 
+def _i32(val: int) -> int:
+    v = int(val) & 0xFFFFFFFF
+    return v - 0x100000000 if v >= 0x80000000 else v
+
+
 def color_of(key: str, fallback: int) -> int:
     try:
-        return int(Theme.getColor(getattr(Theme, key)))
+        return _i32(int(Theme.getColor(getattr(Theme, key))))
     except Exception:
-        return fallback
+        return _i32(fallback)
 
 
 def surface_color() -> int:
@@ -101,11 +106,11 @@ def contrast_on(bg_argb: int) -> int:
     r = (bg_argb >> 16) & 0xFF
     g = (bg_argb >> 8) & 0xFF
     b = bg_argb & 0xFF
-    return 0xFF111111 if (r * 0.299 + g * 0.587 + b * 0.114) > 175 else 0xFFFFFFFF
+    return _i32(0xFF111111 if (r * 0.299 + g * 0.587 + b * 0.114) > 175 else 0xFFFFFFFF)
 
 
 def alpha_color(argb: int, alpha: int) -> int:
-    return ((alpha & 0xFF) << 24) | (argb & 0x00FFFFFF)
+    return _i32(((alpha & 0xFF) << 24) | (argb & 0x00FFFFFF))
 
 
 def blend_color(c1: int, c2: int, ratio: float) -> int:
@@ -114,7 +119,7 @@ def blend_color(c1: int, c2: int, ratio: float) -> int:
     r = int(((c1 >> 16) & 0xFF) * inv + ((c2 >> 16) & 0xFF) * ratio)
     g = int(((c1 >> 8) & 0xFF) * inv + ((c2 >> 8) & 0xFF) * ratio)
     b = int((c1 & 0xFF) * inv + (c2 & 0xFF) * ratio)
-    return ((a & 0xFF) << 24) | ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF)
+    return _i32(((a & 0xFF) << 24) | ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF))
 
 
 def make_click(fn):
@@ -123,7 +128,7 @@ def make_click(fn):
             try:
                 fn(v)
             except Exception as e:
-                log(f"[yiway_tweaks] UI click err: {e}\n{traceback.format_exc()}")
+                log(f"[ylwayTweaks] UI click err: {e}\n{traceback.format_exc()}")
     return _keep(_Click())
 
 
@@ -133,7 +138,7 @@ def make_bool_cb(fn):
             try:
                 fn(bool(val))
             except Exception as e:
-                log(f"[yiway_tweaks] UI switch cb err: {e}")
+                log(f"[ylwayTweaks] UI switch cb err: {e}")
     return _keep(_BoolCb())
 
 
@@ -143,7 +148,7 @@ def make_int_cb(fn):
             try:
                 fn(int(val))
             except Exception as e:
-                log(f"[yiway_tweaks] UI select cb err: {e}")
+                log(f"[ylwayTweaks] UI select cb err: {e}")
     return _keep(_IntCb())
 
 
@@ -243,15 +248,34 @@ def _make_pill_badge(ctx, text: str, bg_col: int, fg_col: int):
 
 
 def _custom_setting(create_fn, bind_fn=None):
-    def _bind(view, item, divider, adapter, list_view):
-        if bind_fn:
+    def _create_wrapped(context, list_view=None, current_account=0, class_guid=0, resources_provider=None):
+        try:
+            v = create_fn(context, resources_provider, None, list_view)
+            if v is not None:
+                if v.getLayoutParams() is None:
+                    v.setLayoutParams(ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                return v
+        except Exception as e:
+            log(f"[ylwayTweaks] create_view err: {e}\n{traceback.format_exc()}")
+        fb = FrameLayout(context)
+        fb.setLayoutParams(ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        return fb
+
+    def _bind(*args):
+        if bind_fn and args:
             try:
-                bind_fn(view)
+                bind_fn(args[0])
             except Exception:
                 pass
-    factory = SimpleSettingFactory(create_fn, _bind, is_clickable=False, is_shadow=False)
+
+    factory = SimpleSettingFactory(_create_wrapped, _bind, is_clickable=False, is_shadow=False)
     _keep(factory)
     return Custom(factory=factory.instance.java if hasattr(factory, "instance") else factory)
+
+
+def _set_card_lp(outer):
+    outer.setLayoutParams(ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    return outer
 
 
 def make_hero_card(plugin, on_count: int, total_count: int, version: str):
@@ -272,7 +296,7 @@ def make_hero_card(plugin, on_count: int, total_count: int, version: str):
         top_row.setGravity(Gravity.CENTER_VERTICAL)
 
         title = TextView(ctx)
-        title.setText("yiway_tweaks")
+        title.setText("ylwayTweaks")
         title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22)
         title.setTypeface(Typeface.DEFAULT_BOLD)
         title.setTextColor(text_primary())
@@ -292,7 +316,7 @@ def make_hero_card(plugin, on_count: int, total_count: int, version: str):
         card.addView(sub, lp_sub)
 
         outer.addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        return outer
+        return _set_card_lp(outer)
 
     return _custom_setting(_create)
 
@@ -339,7 +363,7 @@ def make_quick_actions_row(plugin, actions):
             row.addView(btn, lp)
 
         outer.addView(row, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        return outer
+        return _set_card_lp(outer)
 
     return _custom_setting(_create)
 
@@ -351,7 +375,8 @@ def make_section_header(title: str):
         tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13)
         tv.setTypeface(Typeface.DEFAULT_BOLD)
         tv.setTextColor(accent_color())
-        tv.setPadding(_dp(22), _dp(12), _dp(22), _dp(6))
+        tv.setBackgroundColor(0)
+        tv.setPadding(_dp(22), _dp(12), _dp(22), _dp(4))
         tv.setLayoutParams(ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         return tv
     return _custom_setting(_create)
@@ -402,7 +427,7 @@ def make_tweak_card(plugin, mod, pos: int, total: int, on_toggle_cb, on_open_cb)
             pass
         if badge_text:
             is_warn = "!" in badge_text or "Doze" in badge_text or "Err" in badge_text
-            b_col = 0xFFFF7043 if is_warn else accent_color()
+            b_col = _i32(0xFFFF7043) if is_warn else accent_color()
             b_view = _make_pill_badge(ctx, badge_text, alpha_color(b_col, 0x26), b_col)
             lp_b = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
             lp_b.leftMargin = _dp(7)
@@ -430,7 +455,7 @@ def make_tweak_card(plugin, mod, pos: int, total: int, on_toggle_cb, on_open_cb)
 
         card.setOnClickListener(make_click(lambda _v: on_open_cb(mod)))
         outer.addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        return outer
+        return _set_card_lp(outer)
 
     return _custom_setting(_create)
 
@@ -529,7 +554,7 @@ class M3SheetBuilder:
                     apply_card_shape(self.plugin, view, pos, total, ripple=False)
                     return view
                 except Exception as e:
-                    log(f"[yiway_tweaks] M3 selector fallback: {e}")
+                    log(f"[ylwayTweaks] M3 selector fallback: {e}")
 
             box = LinearLayout(ctx)
             box.setOrientation(LinearLayout.VERTICAL)
@@ -585,7 +610,7 @@ class M3SheetBuilder:
             tv.setText(title)
             tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15)
             tv.setTypeface(Typeface.DEFAULT_BOLD)
-            t_col = 0xFFEF5350 if danger else (accent_color() if accent else text_primary())
+            t_col = _i32(0xFFEF5350) if danger else (accent_color() if accent else text_primary())
             tv.setTextColor(t_col)
             col.addView(tv, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             if subtext:
@@ -599,7 +624,7 @@ class M3SheetBuilder:
             row.addView(col, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0))
 
             if badge:
-                b_col = 0xFFEF5350 if danger else accent_color()
+                b_col = _i32(0xFFEF5350) if danger else accent_color()
                 row.addView(_make_pill_badge(ctx, badge, alpha_color(b_col, 0x24), b_col))
             else:
                 chev = TextView(ctx)

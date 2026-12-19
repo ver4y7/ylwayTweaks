@@ -3,7 +3,7 @@
 Exterium Reborn (Safe background plugin hibernation).
 Safer than standalone shareui_exterium:
 - Crash-recovery persistence so plugins never stay stuck disabled
-- Never unloads yiway_tweaks itself
+- Never unloads ylwayTweaks itself
 - Skips hibernation while files are downloading
 - Runs serialized with lock off UI thread
 """
@@ -91,9 +91,9 @@ def _freeze_now(ctx):
             if _frozen:
                 ctx.config.set("exterium_frozen_json", json.dumps(_frozen))
                 ctx.config.set("exterium_frozen_flag", True)
-                log(f"[yiway_tweaks:exterium] frozen {len(_frozen)} plugins")
+                log(f"[ylwayTweaks:exterium] frozen {len(_frozen)} plugins")
         except Exception as e:
-            log(f"[yiway_tweaks:exterium] freeze err: {e}")
+            log(f"[ylwayTweaks:exterium] freeze err: {e}")
 
 
 def _restore_now(ctx):
@@ -108,7 +108,7 @@ def _restore_now(ctx):
                 if p_obj and hasattr(p_obj, "isEnabled") and not p_obj.isEnabled():
                     _set_enabled(ctrl, pid, p_obj, True)
         except Exception as e:
-            log(f"[yiway_tweaks:exterium] restore err: {e}")
+            log(f"[ylwayTweaks:exterium] restore err: {e}")
         finally:
             _frozen.clear()
             ctx.config.set("exterium_frozen_json", "{}")
@@ -199,7 +199,7 @@ def _open_picker(ctx):
         b.setNegativeButton(tr("cancel"), None)
         b.show()
     except Exception as e:
-        log(f"[yiway_tweaks:exterium] picker err: {e}")
+        log(f"[ylwayTweaks:exterium] picker err: {e}")
 
 
 def build_settings(ctx, sheet):

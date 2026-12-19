@@ -25,7 +25,7 @@ import java.lang.reflect.Method;
 import java.util.Locale;
 
 /**
- * Fixed Android 8-16 background keep-alive engine for yiway_tweaks
+ * Fixed Android 8-16 background keep-alive engine for ylwayTweaks
  * (unifies Async + Foreground Service with zero duplicate notifications).
  *
  * Key fixes vs Async v2.0:
@@ -357,7 +357,7 @@ public final class YiwayServiceManager {
             if (nm == null || nm.getNotificationChannel(CHANNEL_ID) != null) return;
             NotificationChannel ch = new NotificationChannel(
                     CHANNEL_ID,
-                    "yiway_tweaks Background",
+                    "ylwayTweaks Background",
                     NotificationManager.IMPORTANCE_LOW
             );
             ch.setDescription(isRussian()
@@ -387,7 +387,7 @@ public final class YiwayServiceManager {
 
         int activeDl = liveNotificationStats ? YiwayDownloadController.getActiveDownloadCount() : 0;
         boolean dozeOk = YiwayDexBridge.isIgnoringBatteryOptimizations(ctx);
-        String title = "yiway_tweaks • " + modeLabel + (dozeOk ? "" : (ru ? " (Doze!)" : " (Doze!)"));
+        String title = "ylwayTweaks • " + modeLabel + (dozeOk ? "" : (ru ? " (Doze!)" : " (Doze!)"));
         String text;
         if (activeDl > 0) {
             text = ru
@@ -599,7 +599,7 @@ public final class YiwayServiceManager {
             if (wakePulseEnabled && appContext != null) {
                 PowerManager pm = (PowerManager) appContext.getSystemService(Context.POWER_SERVICE);
                 if (pm != null) {
-                    wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "yiway_tweaks:keepalive");
+                    wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ylwayTweaks:keepalive");
                     wl.setReferenceCounted(false);
                     wl.acquire(4000L);
                 }

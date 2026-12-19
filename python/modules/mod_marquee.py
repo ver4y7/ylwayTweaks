@@ -85,7 +85,7 @@ def enable(ctx):
             if r:
                 _hooks.extend(r if isinstance(r, (list, tuple, set)) else [r])
     except Exception as e:
-        log(f"[yiway_tweaks:marquee] ActionBar hook warn: {e}")
+        log(f"[ylwayTweaks:marquee] ActionBar hook warn: {e}")
 
     try:
         cav = find_class("org.telegram.ui.Components.ChatAvatarContainer")
@@ -94,7 +94,7 @@ def enable(ctx):
             if r:
                 _hooks.extend(r if isinstance(r, (list, tuple, set)) else [r])
     except Exception as e:
-        log(f"[yiway_tweaks:marquee] ChatAvatarContainer hook warn: {e}")
+        log(f"[ylwayTweaks:marquee] ChatAvatarContainer hook warn: {e}")
 
 
 def disable(ctx):

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Optional GitHub catalog & update checker for yiway_tweaks.
+Optional GitHub catalog & update checker for ylwayTweaks.
 Local-first: never blocks startup or makes network requests unless user clicks Check Updates
 or explicitly enables GitHub mode with a configured owner/repo.
 """
@@ -23,11 +23,11 @@ def _parse_ver(v: str):
 
 def fetch_catalog(owner: str, repo: str, branch: str = "main", timeout: int = 10) -> dict:
     owner = (owner or "").strip()
-    repo = (repo or "yiway_tweaks").strip()
+    repo = (repo or "ylwayTweaks").strip()
     if not owner:
         raise ValueError("empty_owner")
     url = f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/catalog.json"
-    req = urllib.request.Request(url, headers={"User-Agent": "yiway_tweaks/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "ylwayTweaks/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 

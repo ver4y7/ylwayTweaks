@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-Localization bridge for yiway_tweaks.
+Localization bridge for ylwayTweaks.
 Uses exteraGram's LocaleController current language with clean fallback.
-Brand name 'yiway_tweaks' and author '@ylway' stay untouched in all locales.
+Brand name 'ylwayTweaks' and author '@ylway' stay untouched in all locales.
 """
 from java.util import Locale
 
@@ -30,9 +30,9 @@ def get_lang() -> str:
 STRINGS = {
     "ru": {
         "brand_sub": "Версия {ver} • Включено твиков: {on}/{total} • ETG 13.4.6",
-        "btn_diag": "Диагностика",
-        "btn_github": "GitHub / Обновления",
-        "btn_backup": "Бэкап настроек",
+        "btn_diag": "Статус",
+        "btn_github": "GitHub",
+        "btn_backup": "Бэкап",
         "btn_reset": "Сбросить настройки",
         "sec_bg": "Фон и производительность",
         "sec_ui": "Интерфейс и значки",
@@ -107,7 +107,7 @@ STRINGS = {
         "cb_howto_body": (
             "Кастомный бейдж exteraGram выдаётся за поддержку от $50.\n"
             "Значок Cherrygram — за поддержку проекта Cherrygram.\n"
-            "В yiway_tweaks оба бейджа отображаются вместе без потери кастомной иконки."
+            "В ylwayTweaks оба бейджа отображаются вместе без потери кастомной иконки."
         ),
 
         # GitHub / repo page
@@ -124,9 +124,9 @@ STRINGS = {
     },
     "en": {
         "brand_sub": "Version {ver} • Active tweaks: {on}/{total} • ETG 13.4.6",
-        "btn_diag": "Diagnostics",
-        "btn_github": "GitHub / Updates",
-        "btn_backup": "Backup settings",
+        "btn_diag": "Status",
+        "btn_github": "GitHub",
+        "btn_backup": "Backup",
         "btn_reset": "Reset settings",
         "sec_bg": "Background & Performance",
         "sec_ui": "UI & Badges",
@@ -199,7 +199,7 @@ STRINGS = {
         "cb_howto_body": (
             "Custom exteraGram badge is granted for supporting $50+.\n"
             "Cherrygram badge is granted for supporting Cherrygram.\n"
-            "yiway_tweaks keeps both badges visible without losing custom icons."
+            "ylwayTweaks keeps both badges visible without losing custom icons."
         ),
 
         "gh_title": "GitHub & Updates",

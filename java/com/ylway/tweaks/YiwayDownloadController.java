@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * High-speed native DKTA v2 controller for yiway_tweaks.
+ * High-speed native DKTA v2 controller for ylwayTweaks.
  * Cached reflection keeps overhead near zero across exteraGram updates.
  */
 public final class YiwayDownloadController {

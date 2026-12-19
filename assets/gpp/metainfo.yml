@@ -1,0 +1,13 @@
+id: google_photo_picker
+name: Google Photo Picker
+description: Добавляет пункт «Google Photo» в меню вложений Adds a Google Photo item
+  to the attachment menu
+author: '@varwqxddd'
+version: 4.6.1
+icon: pixelcamera/15
+min_version: 12.10.6
+app_version: '>=12.10.6'
+sdk_version: '>=1.4.4.3'
+category:
+- media
+- integrations

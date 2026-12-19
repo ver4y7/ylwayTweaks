@@ -20,7 +20,7 @@ import java.nio.ByteBuffer;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Shared native helper for yiway_tweaks:
+ * Shared native helper for ylwayTweaks:
  * - Cached reflection for AndroidUtilities.dp & Theme colors
  * - In-memory / read-only lazy sub-DEX loader (Android 8-16 compliant)
  * - Doze / battery optimization inspection & settings launcher
@@ -245,6 +245,32 @@ public final class YiwayDexBridge {
             }
         } catch (Throwable t) {
             Log.w(TAG, "notifyBadgesChanged warning: " + t.getMessage());
+        }
+    }
+
+    /**
+     * Pure-Java BadgeInfo factory avoiding Chaquopy Long/Integer boxing mismatch
+     * when calling Kotlin data class constructors via reflection.
+     */
+    public static Object createBadgeInfo(
+            Object dtoCtorObj,
+            Object biCtorObj,
+            long docId,
+            String text,
+            Object status,
+            boolean canChange,
+            int number,
+            boolean hasNumber
+    ) {
+        try {
+            java.lang.reflect.Constructor<?> dtoCtor = (java.lang.reflect.Constructor<?>) dtoCtorObj;
+            java.lang.reflect.Constructor<?> biCtor = (java.lang.reflect.Constructor<?>) biCtorObj;
+            Object dto = dtoCtor.newInstance(Long.valueOf(docId), text);
+            Integer num = hasNumber ? Integer.valueOf(number) : null;
+            return biCtor.newInstance(dto, status, Boolean.valueOf(canChange), num);
+        } catch (Throwable t) {
+            Log.w(TAG, "createBadgeInfo failed: " + t.getMessage());
+            return null;
         }
     }
 }

@@ -29,6 +29,32 @@ _hooks = []
 _menu_ids = []
 
 
+def _ensure_cell_hook(ctx):
+    if _hooks:
+        return
+    try:
+        from java.lang import Class as JClass
+        cmc_cls = JClass.forName("org.telegram.ui.Cells.ChatMessageCell")
+        if cmc_cls is not None:
+            for m in cmc_cls.getDeclaredMethods():
+                if m.getName() == "setMessageContent":
+                    pts = m.getParameterTypes()
+                    if len(pts) >= 4 and "MessageObject" in pts[0].getName():
+                        m.setAccessible(True)
+                        _hooks.append(ctx.plugin.hook_method(m, _CellHook(ctx), priority=100))
+    except Exception as e:
+        log(f"[ylwayTweaks:msg_editor] lazy cell hook warn: {e}")
+
+
+def _remove_cell_hooks(ctx):
+    for h in list(_hooks):
+        try:
+            ctx.plugin.unhook_method(h)
+        except Exception:
+            pass
+    _hooks.clear()
+
+
 def _apply_text(msg, text: str):
     if msg.isMediaEmpty():
         msg.applyNewText(text)
@@ -101,6 +127,7 @@ def _handle_edit(ctx, context):
             new_ts = int(orig_dt.replace(hour=t_obj.hour, minute=t_obj.minute, second=t_obj.second).timestamp())
             key = (int(msg.getId()), int(msg.getDialogId()))
             _edited[key] = {"text": new_text, "time": new_ts}
+            _ensure_cell_hook(ctx)
             _apply_text(msg, new_text)
             msg.messageOwner.date = new_ts
             msg.forceUpdate = True
@@ -146,24 +173,12 @@ def get_status_badge(ctx) -> str:
 
 
 def enable(ctx):
-    if not _hooks:
-        try:
-            ctx.plugin.add_hook("TL_messages_deleteMessages")
-            from java.lang import Class as JClass
-            cmc_cls = JClass.forName("org.telegram.ui.Cells.ChatMessageCell")
-            if cmc_cls is not None:
-                hooked = 0
-                for m in cmc_cls.getDeclaredMethods():
-                    if m.getName() == "setMessageContent":
-                        pts = m.getParameterTypes()
-                        if len(pts) >= 4 and "MessageObject" in pts[0].getName():
-                            m.setAccessible(True)
-                            _hooks.append(ctx.plugin.hook_method(m, _CellHook(ctx), priority=100))
-                            hooked += 1
-                if hooked == 0:
-                    log("[yiway_tweaks:msg_editor] no matching setMessageContent overload found")
-        except Exception as e:
-            log(f"[yiway_tweaks:msg_editor] hook warn: {e}")
+    try:
+        ctx.plugin.add_hook("TL_messages_deleteMessages")
+    except Exception:
+        pass
+    if _edited:
+        _ensure_cell_hook(ctx)
     if not _menu_ids:
         ru = get_lang() == "ru"
         for mid, txt, ico, fn in (
@@ -209,6 +224,6 @@ def build_settings(ctx, sheet):
     sheet.add_action(
         "Сбросить все локальные правки" if ru else "Reset all local edits",
         f"Изменено сообщений: {len(_edited)}" if ru else f"Edited messages: {len(_edited)}",
-        on_click=lambda: (_edited.clear(), BulletinHelper.show_success(tr("reset_done"), get_last_fragment())),
+        on_click=lambda: (_edited.clear(), _remove_cell_hooks(ctx), BulletinHelper.show_success(tr("reset_done"), get_last_fragment())),
         danger=True,
     )

@@ -56,7 +56,7 @@ def _set_native_relative_last_seen(flag: bool) -> bool:
         prefs.edit().putBoolean("relativeLastSeen", bool(flag)).apply()
         return True
     except Exception as e:
-        log(f"[yiway_tweaks:tdesktop] native toggle warn: {e}")
+        log(f"[ylwayTweaks:tdesktop] native toggle warn: {e}")
         return False
 
 

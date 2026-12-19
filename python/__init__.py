@@ -1,2 +1,2 @@
 # -*- coding: utf-8 -*-
-"""Package marker for yiway_pkg."""
+"""Package marker for ylway_pkg."""

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-yiway_tweaks — Unified modular tweaks suite for exteraGram 13.4.6+
+ylwayTweaks — Unified modular tweaks suite for exteraGram 13.4.6+
 Author: @ylway
 UI: Material Design 3 Expressive connected cards (modeled on hs6)
 """
@@ -55,9 +55,9 @@ from .ui_m3 import (
     make_tweak_card,
 )
 
-__id__ = "yiway_tweaks"
-__name__ = "yiway_tweaks"
-__description__ = "yiway_tweaks — единый оптимизированный набор твиков для exteraGram 13.4.6 с Material Design 3 настройками."
+__id__ = "ylwayTweaks"
+__name__ = "ylwayTweaks"
+__description__ = "ylwayTweaks — единый оптимизированный набор твиков для exteraGram 13.4.6 с Material Design 3 настройками."
 __author__ = "@ylway"
 __version__ = "1.0.0"
 __app_version__ = ">=12.10.6"
@@ -224,7 +224,7 @@ class YiwayTweaksPlugin(BasePlugin):
                 self._sub_dex_cache[filename] = cl
                 return cl
         except Exception as e:
-            log(f"[yiway_tweaks] load_bundled_dex({filename}) err: {e}")
+            log(f"[ylwayTweaks] load_bundled_dex({filename}) err: {e}")
         return None
 
     def get_java_class(self, class_name: str):
@@ -240,7 +240,7 @@ class YiwayTweaksPlugin(BasePlugin):
             self._java_cache[class_name] = wrap
             return wrap
         except Exception as e:
-            log(f"[yiway_tweaks] get_java_class({class_name}) err: {e}")
+            log(f"[ylwayTweaks] get_java_class({class_name}) err: {e}")
             return None
 
     def on_plugin_load(self):
@@ -255,26 +255,26 @@ class YiwayTweaksPlugin(BasePlugin):
                 enabled_n += 1
             except Exception as e:
                 self._module_errors[mod.MOD_ID] = str(e)
-                log(f"[yiway_tweaks] enable {mod.MOD_ID} err: {e}\n{traceback.format_exc()}")
-        self.log(f"yiway_tweaks v{PLUGIN_VERSION} loaded ({enabled_n}/{len(ALL_MODULES)} tweaks active)")
+                log(f"[ylwayTweaks] enable {mod.MOD_ID} err: {e}\n{traceback.format_exc()}")
+        self.log(f"ylwayTweaks v{PLUGIN_VERSION} loaded ({enabled_n}/{len(ALL_MODULES)} tweaks active)")
 
     def on_plugin_unload(self):
         for mod in ALL_MODULES:
             try:
                 mod.on_unload(self.ctx)
             except Exception as e:
-                log(f"[yiway_tweaks] unload {mod.MOD_ID} err: {e}")
+                log(f"[ylwayTweaks] unload {mod.MOD_ID} err: {e}")
         self._java_cache.clear()
         self._sub_dex_cache.clear()
         self._dex_cl = None
-        self.log("yiway_tweaks unloaded cleanly")
+        self.log("ylwayTweaks unloaded cleanly")
 
     def on_app_event(self, event_type: AppEvent):
         for mod in (mod_async, mod_exterium):
             try:
                 mod.on_app_event(self.ctx, event_type)
             except Exception as e:
-                log(f"[yiway_tweaks] app_event {mod.MOD_ID} err: {e}")
+                log(f"[ylwayTweaks] app_event {mod.MOD_ID} err: {e}")
 
     def pre_request_hook(self, request_name: str, account: int, request):
         try:
@@ -296,7 +296,7 @@ class YiwayTweaksPlugin(BasePlugin):
             BulletinHelper.show_success(tr("applied"), get_last_fragment())
         except Exception as e:
             self._module_errors[mod.MOD_ID] = str(e)
-            log(f"[yiway_tweaks] toggle {mod.MOD_ID} err: {e}")
+            log(f"[ylwayTweaks] toggle {mod.MOD_ID} err: {e}")
             BulletinHelper.show_error(tr("error_mod", name=mod.MOD_ID, err=str(e)[:60]), get_last_fragment())
 
     def _open_module_sheet(self, mod):
@@ -315,7 +315,7 @@ class YiwayTweaksPlugin(BasePlugin):
         try:
             mod.build_settings(self.ctx, sheet)
         except Exception as e:
-            log(f"[yiway_tweaks] build_settings {mod.MOD_ID} err: {e}\n{traceback.format_exc()}")
+            log(f"[ylwayTweaks] build_settings {mod.MOD_ID} err: {e}\n{traceback.format_exc()}")
             sheet.new_group().add_info("Ошибка настроек", str(e))
         sheet.show()
 
@@ -330,7 +330,7 @@ class YiwayTweaksPlugin(BasePlugin):
         app_ctx = self.ctx.get_app_context()
         doze = bool(bridge.isIgnoringBatteryOptimizations(app_ctx)) if (bridge and app_ctx) else False
         lines = [
-            f"yiway_tweaks v{PLUGIN_VERSION} (@ylway)",
+            f"ylwayTweaks v{PLUGIN_VERSION} (@ylway)",
             f"Core DEX: {'OK' if self._dex_cl else 'MISSING'}",
             f"Doze whitelist: {'OK' if doze else 'NO (ограничено!)'}",
             f"Engine running: {bool(svc.isEngineRunning()) if svc else False}",
@@ -363,11 +363,11 @@ class YiwayTweaksPlugin(BasePlugin):
         sheet.new_group()
         sheet.add_selector("gh_mode", tr("gh_mode"), tr("gh_mode_opts"), default=0)
         sheet.add_input("gh_owner", tr("gh_repo_owner"), "Например: your-github-nick" if ru else "Your GitHub username", default="")
-        sheet.add_input("gh_repo", tr("gh_repo_name"), default="yiway_tweaks")
+        sheet.add_input("gh_repo", tr("gh_repo_name"), default="ylwayTweaks")
 
         def _check():
             owner = self.config.get_str("gh_owner", "")
-            repo = self.config.get_str("gh_repo", "yiway_tweaks")
+            repo = self.config.get_str("gh_repo", "ylwayTweaks")
             branch = self.config.get_str("gh_branch", "main")
             if not owner:
                 BulletinHelper.show_info(tr("gh_not_configured"), get_last_fragment())
@@ -402,7 +402,7 @@ class YiwayTweaksPlugin(BasePlugin):
             return
         b = AlertDialogBuilder(act)
         b.set_title(tr("btn_reset"))
-        b.set_message("Сбросить все настройки yiway_tweaks по умолчанию?" if get_lang() == "ru" else "Reset all yiway_tweaks settings?")
+        b.set_message("Сбросить все настройки ylwayTweaks по умолчанию?" if get_lang() == "ru" else "Reset all ylwayTweaks settings?")
         b.set_positive_button(tr("ok"), lambda d, _w: (
             self.config.reset_all(),
             BulletinHelper.show_success(tr("reset_done"), frag),

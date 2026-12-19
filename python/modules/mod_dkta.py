@@ -124,7 +124,7 @@ def enable(ctx):
                 ctx.plugin.add_menu_item(MenuItemData(menu_type=mt, text=label, on_click=lambda _c: _stop_all(ctx), item_id=mid, icon="msg_cancel"))
                 _menu_ids.append(mid)
             except Exception as e:
-                log(f"[yiway_tweaks:dkta] menu warn: {e}")
+                log(f"[ylwayTweaks:dkta] menu warn: {e}")
 
 
 def disable(ctx):
