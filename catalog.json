@@ -25,8 +25,8 @@
       "desc": "Unified Async keep-alive, Foreground Service & plugin hibernation",
       "desc_ru": "Объединяет Async, Foreground Service и гибернацию плагинов",
       "package": "store/tweaks/background.zip",
-      "size_bytes": 5121,
-      "sha256": "90bf07917d4498e8c838bcf1065c94cb6f43291cb4009d341ce3ca0e5e36f164"
+      "size_bytes": 5140,
+      "sha256": "6af300af83334fe6b453a9e44305554a585a0fb9b9d7159d7ecde363bacbfc68"
     },
     {
       "id": "download",
@@ -62,7 +62,7 @@
       "desc_ru": "HiRez HD 4080px + Google Photo Picker в меню вложений",
       "package": "store/tweaks/photo.zip",
       "size_bytes": 29803,
-      "sha256": "025b1d16dfca75bf94f0ffb539fec725ec947a87edca7232e5c96eb95cedc3e0"
+      "sha256": "be395d110db3aaba22dc3c84ac7447720eb2f6837e5c8626fc42ade0c8f2d0d2"
     },
     {
       "id": "pill",
@@ -74,7 +74,7 @@
       "desc_ru": "Перенос Pill Stack из поиска в шапку главного экрана",
       "package": "store/tweaks/pill.zip",
       "size_bytes": 15245,
-      "sha256": "279c45fb748d962c67d3df26c36adbe9fdb34ac6c8298515973b2e113c26b43e"
+      "sha256": "591fdb2a05bc812200f67c634adf2d75db01fe3083b07f4e53265b9c12125d2f"
     },
     {
       "id": "marquee",
@@ -86,7 +86,7 @@
       "desc_ru": "Плавная прокрутка длинных заголовков и имён",
       "package": "store/tweaks/marquee.zip",
       "size_bytes": 1470,
-      "sha256": "06993ac01f52105f75692ebf122ac569ce945ce81dda610d0c3e13e42b3a3e35"
+      "sha256": "12a53ca0c95fa223cd9c927b2eb72f026f7ff3abbe0de36eb3a08b03a9c0844e"
     },
     {
       "id": "tdesktop",
@@ -98,7 +98,7 @@
       "desc_ru": "Время захода в стиле TDesktop (плюс встроенный тумблер ETG)",
       "package": "store/tweaks/tdesktop.zip",
       "size_bytes": 2368,
-      "sha256": "7f8ba79326f5a44fe4aa7821b1141652345a33ad3400ca65b6e776e86a7843d4"
+      "sha256": "6d3114bec1f60d00fb6a404e67fad4d5b57d5b322aa2e0e595045da01b6eb7ed"
     },
     {
       "id": "zwy",
@@ -110,7 +110,7 @@
       "desc_ru": "CompactPlugins + Material 3 список настроек без ZwyLib",
       "package": "store/tweaks/zwy.zip",
       "size_bytes": 38316,
-      "sha256": "f1ca7e672a1909d4763fd3b2f1ddcd6f2ec6e1bc93bb43cbb5e0b7ed16f8cf26"
+      "sha256": "6da74f0a07bebcd6619153d2f739d012be1a6ad5f1111776563913d3446d9a80"
     },
     {
       "id": "export",
@@ -122,7 +122,7 @@
       "desc_ru": "Экспорт и импорт .plugin, .elyx, .eaf и .ylwaypkg архивов",
       "package": "store/tweaks/export.zip",
       "size_bytes": 4846,
-      "sha256": "41d7b9bbaab3fb2e310c355cd4357c9ccda6ac96c7fdb83f932c6bcf3417dc83"
+      "sha256": "7d6b5516bbc2b9c72a22eecf96afc4036df2df614f7dc738697196f066d634b1"
     },
     {
       "id": "shortcuts",
@@ -134,7 +134,7 @@
       "desc_ru": "Ярлыки на рабочий стол для плагинов и их настроек",
       "package": "store/tweaks/shortcuts.zip",
       "size_bytes": 1813,
-      "sha256": "cbcf9c3c5965471d52f51d5b09b36ae03c77e581f195de3573acd2de9ff190f4"
+      "sha256": "ed792dbdf6b59cbbd19ada6414bfa922966851c077f841f424c8ecb0b0a2ec87"
     },
     {
       "id": "stickers",
@@ -146,7 +146,7 @@
       "desc_ru": "Отправка стикеров без привязки к исходному стикерпаку",
       "package": "store/tweaks/stickers.zip",
       "size_bytes": 1431,
-      "sha256": "d363631283c3158b9d468db1ffb561ec46e36f1dc58926366ae169c3da0f9d67"
+      "sha256": "c45aabb82a896658cc67ff2a1ffb599c405fa092c0eb7a9d38b3908235712979"
     },
     {
       "id": "names",
@@ -158,7 +158,7 @@
       "desc_ru": "Локальные имена контактов, групп и каналов",
       "package": "store/tweaks/names.zip",
       "size_bytes": 2818,
-      "sha256": "4ec16ce534184ff38ea6e196a4d709267307bda442f197b9d6d06c8b44d94eff"
+      "sha256": "385c658838a69dccc0fc9914f6a260dd90b6d55ee634fd9acec0b25ea9e59630"
     },
     {
       "id": "messages",
@@ -170,7 +170,7 @@
       "desc_ru": "Локальное изменение текста, времени и удаление сообщений",
       "package": "store/tweaks/messages.zip",
       "size_bytes": 2977,
-      "sha256": "c9dd0afbb47f11f2bc75faae118636324a2827ba470f471903c0298c33bfd377"
+      "sha256": "544a62e8744a2a8d766f3235b79e87543b4919658a5c3f7d36b9a2b4034fc720"
     },
     {
       "id": "security",
@@ -182,7 +182,7 @@
       "desc_ru": "Защита от фишинга и трекеров (ленивый mmap-индекс / Lite)",
       "package": "store/tweaks/security.zip",
       "size_bytes": 4784,
-      "sha256": "d6af362c5ee1026888a076dcd03309ddc6ae7c1cb72deb5d6b67ec19f157df66"
+      "sha256": "9b9225f54862e7c8d58269881d179908ef98364a03e79702c570c6e89b6a4ed9"
     }
   ]
 }

@@ -344,7 +344,7 @@ def present_clean_sheet(plugin, act, card_view, bg_col: int, on_dismiss=None):
     return sheet
 
 
-def _custom_setting(create_fn, bind_fn=None):
+def _custom_setting(create_fn, bind_fn=None, is_shadow: bool = True):
     def _create_wrapped(context, list_view=None, current_account=0, class_guid=0, resources_provider=None):
         try:
             v = create_fn(context, resources_provider, None, list_view)
@@ -365,7 +365,7 @@ def _custom_setting(create_fn, bind_fn=None):
             except Exception:
                 pass
 
-    factory = SimpleSettingFactory(_create_wrapped, _bind, is_clickable=False, is_shadow=False)
+    factory = SimpleSettingFactory(_create_wrapped, _bind, is_clickable=False, is_shadow=bool(is_shadow))
     _keep(factory)
     return Custom(factory=factory.instance.java if hasattr(factory, "instance") else factory)
 

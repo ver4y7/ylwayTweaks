@@ -214,6 +214,26 @@ class _ActionBarMenuHook(MethodHook):
             log(f"[ylwayTweaks] header menu hook warn: {e}")
 
 
+class _HideTranslateHook(MethodHook):
+    """Keeps ETG's standalone translate button hidden on ylwayTweaks (it lives inside ⋮ menu)."""
+
+    def after_hooked_method(self, param):
+        try:
+            act_frag = param.thisObject
+            f_plug = act_frag.getClass().getDeclaredField("plugin")
+            f_plug.setAccessible(True)
+            p_obj = f_plug.get(act_frag)
+            if p_obj is None or str(p_obj.getId()) != PLUGIN_ID:
+                return
+            f = act_frag.getClass().getDeclaredField("translateItem")
+            f.setAccessible(True)
+            item = f.get(act_frag)
+            if item is not None:
+                item.setVisibility(View.GONE)
+        except Exception:
+            pass
+
+
 class YiwayTweaksPlugin(BasePlugin):
     def __init__(self):
         super().__init__()
@@ -342,10 +362,27 @@ class YiwayTweaksPlugin(BasePlugin):
                     m.setAccessible(True)
                     self._header_hook = self.hook_method(m, _ActionBarMenuHook(self))
                     self._header_hook_ok = self._header_hook is not None
-                    break
+                elif m.getName() == "updateTranslateItem":
+                    m.setAccessible(True)
+                    self.hook_method(m, _HideTranslateHook())
         except Exception as e:
             log(f"[ylwayTweaks] PluginSettingsActivity hook skipped: {e}")
             self._header_hook_ok = False
+
+    def _register_loader_modules(self):
+        """Expose loader submodules under 'ylway_pkg' for dynamically downloaded tweaks."""
+        import types as _types
+        from . import config as _cfg, i18n as _i18n, ui_m3 as _ui_m3
+        pkg = sys.modules.get("ylway_pkg")
+        if pkg is None:
+            pkg = _types.ModuleType("ylway_pkg")
+            sys.modules["ylway_pkg"] = pkg
+        sys.modules["ylway_pkg.config"] = _cfg
+        sys.modules["ylway_pkg.i18n"] = _i18n
+        sys.modules["ylway_pkg.ui_m3"] = _ui_m3
+        pkg.config = _cfg
+        pkg.i18n = _i18n
+        pkg.ui_m3 = _ui_m3
 
     def _load_tweak_module(self, tid: str, meta: dict):
         store_dir = self.config.get_store_dir()
@@ -354,6 +391,7 @@ class YiwayTweaksPlugin(BasePlugin):
         if not os.path.isfile(mod_py):
             return None
         try:
+            self._register_loader_modules()
             if mod_dir not in sys.path:
                 sys.path.insert(0, mod_dir)
             spec = importlib.util.spec_from_file_location(f"ylway_tweak_{tid}_{int(time.time())}", mod_py)

@@ -122,7 +122,8 @@ def _ensure_hooks(ctx, svc):
     if _hooks:
         return
     try:
-        cm = find_class("org.telegram.tgnet.ConnectionsManager")
+        from java.lang import Class as JClass
+        cm = JClass.forName("org.telegram.tgnet.ConnectionsManager")
         if cm:
             m = cm.getDeclaredMethod("setAppPaused", JBoolean.TYPE, JBoolean.TYPE)
             m.setAccessible(True)
