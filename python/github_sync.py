@@ -116,7 +116,22 @@ def install_tweak_from_github(store_dir: str, owner: str, repo: str, branch: str
         raw = resp.read()
     expected_sha = str(entry.get("sha256", "")).strip()
     if not verify_sha256(raw, expected_sha):
-        raise ValueError("SHA-256 checksum mismatch")
+        # Cached catalog may hold a stale SHA-256 after a store rebuild: refresh catalog & retry once!
+        try:
+            fresh_cat = fetch_catalog(store_dir, owner, repo, branch, timeout=timeout)
+            fresh_entry = next((e for e in (fresh_cat.get("tweaks") or []) if str(e.get("id", "")) == tid), None)
+            if fresh_entry is not None:
+                fresh_rel = str(fresh_entry.get("package", rel_pkg)).lstrip("/")
+                fresh_url = fresh_entry.get("url") or f"{_raw_base(owner, repo, branch)}/{fresh_rel}?t={int(time.time())}"
+                req2 = urllib.request.Request(fresh_url, headers={"User-Agent": UA, "Cache-Control": "no-cache"})
+                with urllib.request.urlopen(req2, timeout=timeout) as resp2:
+                    raw = resp2.read()
+                expected_sha = str(fresh_entry.get("sha256", "")).strip()
+                entry = fresh_entry
+        except Exception:
+            pass
+    if not verify_sha256(raw, expected_sha):
+        raise ValueError("SHA-256 checksum mismatch (try Refresh Catalog)")
 
     tweaks_root = os.path.join(store_dir, "tweaks")
     os.makedirs(tweaks_root, exist_ok=True)

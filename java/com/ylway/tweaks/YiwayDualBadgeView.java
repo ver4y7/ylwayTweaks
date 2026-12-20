@@ -443,8 +443,11 @@ public final class YiwayDualBadgeView {
         private final boolean showScallop;
 
         private Drawable emojiDrawable;
-        private final PorterDuffColorFilter mainFilter;
-        private final PorterDuffColorFilter depthFilter;
+        private PorterDuffColorFilter mainFilter;
+        private PorterDuffColorFilter edgeFilter;
+        private PorterDuffColorFilter depthFilter;
+        private boolean edgeSampled = false;
+        private int sampledEdgeColor = 0;
         private final Camera camera = new Camera();
         private final Matrix matrix = new Matrix();
         private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -487,6 +490,7 @@ public final class YiwayDualBadgeView {
             this.showSparkles = showSparkles;
             this.showScallop = showScallop;
             this.mainFilter = new PorterDuffColorFilter(accentColor, PorterDuff.Mode.SRC_IN);
+            this.edgeFilter = new PorterDuffColorFilter(darkenColor(accentColor, 0.78f), PorterDuff.Mode.SRC_IN);
             this.depthFilter = new PorterDuffColorFilter(depthColor, PorterDuff.Mode.SRC_IN);
             this.scallopPaint.setStyle(Paint.Style.FILL);
             this.sparklePaint.setStyle(Paint.Style.FILL);
@@ -639,6 +643,60 @@ public final class YiwayDualBadgeView {
             c.drawPath(starPath, sparklePaint);
         }
 
+        /**
+         * Samples the outer contour / edge pixels of a multi-color custom badge so the
+         * extruded 3D side wall uses the icon's real border color (zero hollow gaps!).
+         */
+        private void sampleEdgeColorIfNeeded(boolean canOverride) {
+            if (edgeSampled || emojiDrawable == null) return;
+            if (canOverride) {
+                edgeSampled = true;
+                return;
+            }
+            try {
+                int s = 32;
+                android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(s, s, android.graphics.Bitmap.Config.ARGB_8888);
+                Canvas bc = new Canvas(bmp);
+                emojiDrawable.setColorFilter(null);
+                emojiDrawable.setAlpha(255);
+                emojiDrawable.setBounds(0, 0, s, s);
+                emojiDrawable.draw(bc);
+                long sr = 0, sg = 0, sb = 0, cnt = 0;
+                // Check border pixels adjacent to transparency (contour!)
+                for (int y = 0; y < s; y++) {
+                    for (int x = 0; x < s; x++) {
+                        int px = bmp.getPixel(x, y);
+                        int a = Color.alpha(px);
+                        if (a < 140) continue;
+                        boolean isEdge = (x == 0 || y == 0 || x == s - 1 || y == s - 1);
+                        if (!isEdge) {
+                            if (Color.alpha(bmp.getPixel(x - 1, y)) < 80
+                                    || Color.alpha(bmp.getPixel(x + 1, y)) < 80
+                                    || Color.alpha(bmp.getPixel(x, y - 1)) < 80
+                                    || Color.alpha(bmp.getPixel(x, y + 1)) < 80) {
+                                isEdge = true;
+                            }
+                        }
+                        if (isEdge) {
+                            sr += Color.red(px);
+                            sg += Color.green(px);
+                            sb += Color.blue(px);
+                            cnt++;
+                        }
+                    }
+                }
+                bmp.recycle();
+                if (cnt > 0) {
+                    int edgeCol = Color.rgb((int) (sr / cnt), (int) (sg / cnt), (int) (sb / cnt));
+                    sampledEdgeColor = edgeCol;
+                    edgeFilter = new PorterDuffColorFilter(darkenColor(edgeCol, 0.86f), PorterDuff.Mode.SRC_IN);
+                    depthFilter = new PorterDuffColorFilter(darkenColor(edgeCol, 0.62f), PorterDuff.Mode.SRC_IN);
+                    edgeSampled = true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
@@ -647,8 +705,9 @@ public final class YiwayDualBadgeView {
             float rad = Math.min(cx, cy) * 0.94f;
 
             // 1. Soft circular aura (zero square box!)
-            int gA = Color.argb(glowAlpha, Color.red(glowColor), Color.green(glowColor), Color.blue(glowColor));
-            int gZ = Color.argb(0, Color.red(glowColor), Color.green(glowColor), Color.blue(glowColor));
+            int auraCol = (sampledEdgeColor != 0 && !showSparkles) ? sampledEdgeColor : glowColor;
+            int gA = Color.argb(glowAlpha, Color.red(auraCol), Color.green(auraCol), Color.blue(auraCol));
+            int gZ = Color.argb(0, Color.red(auraCol), Color.green(auraCol), Color.blue(auraCol));
             glowPaint.setShader(new RadialGradient(cx, cy, Math.max(1f, rad), gA, gZ, Shader.TileMode.CLAMP));
             canvas.drawCircle(cx, cy, rad, glowPaint);
 
@@ -664,30 +723,18 @@ public final class YiwayDualBadgeView {
                 }
             }
 
-            // 3. True multi-layer extruded 3D badge in perspective Camera space
+            // 3. Solid extruded 3D medallion centered at z=0 with dense slices (zero hollow gaps at 90 deg!)
             float drawRotY = rotY + (dragging ? 0f : (float) Math.sin(idlePhase) * 20f);
             float drawRotX = rotX + (dragging ? 0f : (float) Math.cos(idlePhase * 0.7f) * 10f);
             float bobY = dragging ? 0f : (float) Math.sin(idlePhase * 1.6f) * YiwayDexBridge.dpf(3.2f);
 
+            // Determine facing direction so back-to-front ordering stays exact through full 360° spin!
+            double ryRad = Math.toRadians(drawRotY);
+            double cosY = Math.cos(ryRad);
+            boolean frontFacing = cosY >= 0.0;
+
             canvas.save();
             canvas.translate(cx, cy + bobY);
-
-            // MD3 scalloped medallion halo ATTACHED to the badge's exact 3D tilt, rotation & bob!
-            if (showScallop) {
-                canvas.save();
-                camera.save();
-                camera.setLocation(0f, 0f, -9f);
-                camera.rotateX(drawRotX);
-                camera.rotateY(drawRotY);
-                camera.translate(0f, 0f, YiwayDexBridge.dpf(10.5f));
-                camera.getMatrix(matrix);
-                camera.restore();
-                canvas.concat(matrix);
-                buildScallopPath(iconPx * 0.58f, 8, iconPx * 0.055f, idlePhase * 0.55f);
-                scallopPaint.setColor(Color.argb(46, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)));
-                canvas.drawPath(scallopPath, scallopPaint);
-                canvas.restore();
-            }
 
             int half = iconPx / 2;
             boolean canOverride = false;
@@ -697,10 +744,33 @@ public final class YiwayDualBadgeView {
                 } catch (Throwable ignored) {
                 }
             }
+            sampleEdgeColorIfNeeded(canOverride);
 
-            // Draw 6 stacked depth slices behind front face for genuine 3D thickness!
-            float sliceStep = YiwayDexBridge.dpf(1.6f);
-            for (int layer = 5; layer >= 0; layer--) {
+            // MD3 scalloped medallion halo ATTACHED behind the solid 3D coin
+            if (showScallop) {
+                canvas.save();
+                camera.save();
+                camera.setLocation(0f, 0f, -9f);
+                camera.rotateX(drawRotX);
+                camera.rotateY(drawRotY);
+                camera.translate(0f, 0f, frontFacing ? YiwayDexBridge.dpf(10.5f) : -YiwayDexBridge.dpf(10.5f));
+                camera.getMatrix(matrix);
+                camera.restore();
+                canvas.concat(matrix);
+                buildScallopPath(iconPx * 0.58f, 8, iconPx * 0.055f, idlePhase * 0.55f);
+                scallopPaint.setColor(Color.argb(48, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)));
+                canvas.drawPath(scallopPath, scallopPaint);
+                canvas.restore();
+            }
+
+            // Solid stacked extrusion: 23 dense layers from -halfDepth to +halfDepth (step ~0.58dp -> ZERO hollow gap!)
+            int halfCount = 11;
+            float sliceStep = YiwayDexBridge.dpf(0.58f);
+            int start = frontFacing ? halfCount : -halfCount;
+            int end = frontFacing ? -halfCount : halfCount;
+            int dir = frontFacing ? -1 : 1;
+
+            for (int layer = start; frontFacing ? (layer >= end) : (layer <= end); layer += dir) {
                 canvas.save();
                 camera.save();
                 camera.setLocation(0f, 0f, -9f);
@@ -713,15 +783,22 @@ public final class YiwayDualBadgeView {
 
                 if (emojiDrawable != null) {
                     emojiDrawable.setBounds(-half, -half, half, half);
-                    if (layer > 0) {
-                        emojiDrawable.setColorFilter(depthFilter);
-                        emojiDrawable.setAlpha(Math.max(90, 210 - layer * 22));
-                    } else {
+                    boolean isFrontFace = (layer == -halfCount);
+                    boolean isBackFace = (layer == halfCount);
+                    if (isFrontFace) {
                         emojiDrawable.setAlpha(255);
                         emojiDrawable.setColorFilter(canOverride ? mainFilter : null);
+                    } else if (isBackFace) {
+                        emojiDrawable.setAlpha(255);
+                        emojiDrawable.setColorFilter(canOverride ? mainFilter : edgeFilter);
+                    } else {
+                        // Solid opaque side wall in icon contour/edge color with gentle shading
+                        float t = (layer + halfCount) / (float) (2 * halfCount); // 0=front, 1=back
+                        emojiDrawable.setAlpha(255);
+                        emojiDrawable.setColorFilter(t < 0.55f ? edgeFilter : depthFilter);
                     }
                     emojiDrawable.draw(canvas);
-                } else if (layer == 0) {
+                } else if (layer == -halfCount) {
                     Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
                     p.setColor(accentColor);
                     canvas.drawCircle(0, 0, half * 0.65f, p);

@@ -48,16 +48,32 @@ def enable(ctx):
             return
         entry = cl.loadClass(ENTRY_CLASS)
         _cls[0] = entry
-        for mname in ("init", "load", "enable"):
+        invoked = False
+        # PillStack Main.load() is a 0-arg static method!
+        for mname in ("load", "init", "enable"):
             try:
-                m = entry.getDeclaredMethod(mname, ApplicationLoader.applicationContext.getClass())
+                m = entry.getDeclaredMethod(mname)
                 m.setAccessible(True)
-                m.invoke(None, ApplicationLoader.applicationContext)
+                m.invoke(None)
+                invoked = True
                 break
             except Exception:
                 pass
+        if not invoked:
+            for mname in ("init", "load", "enable"):
+                try:
+                    m = entry.getDeclaredMethod(mname, ApplicationLoader.applicationContext.getClass())
+                    m.setAccessible(True)
+                    m.invoke(None, ApplicationLoader.applicationContext)
+                    invoked = True
+                    break
+                except Exception:
+                    pass
+        if not invoked:
+            log("[ylwayTweaks:pill] ERROR: no load()/init() method invoked!")
+            return
         _loaded[0] = True
-        log("[ylwayTweaks:pill] pillstack.dex loaded")
+        log("[ylwayTweaks:pill] pillstack.dex loaded & activated")
     except Exception as e:
         log(f"[ylwayTweaks:pill] load warn: {e}")
 

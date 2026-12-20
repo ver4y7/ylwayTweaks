@@ -224,9 +224,14 @@ public final class YiwayDexBridge {
             Method isAct = ucCls.getDeclaredMethod("isClientActivated");
             Method getNc = ncCls.getDeclaredMethod("getInstance", int.class);
             int updateInterfacesId = ncCls.getField("updateInterfaces").getInt(null);
-            int mask = mcCls.getField("UPDATE_MASK_EMOJI_STATUS").getInt(null);
+            int dialogsReloadId = 0;
+            try {
+                dialogsReloadId = ncCls.getField("dialogsNeedReload").getInt(null);
+            } catch (Throwable ignored) {
+            }
+            int mask = 0x7FFFFFFF; // Full mask: updates chats, forwards, message headers & profiles!
             Method post = ncCls.getMethod("postNotificationName", int.class, Object[].class);
-            int maxAcc = 4;
+            int maxAcc = 16;
             try {
                 maxAcc = ucCls.getDeclaredField("MAX_ACCOUNT_COUNT").getInt(null);
             } catch (Throwable ignored) {
@@ -238,6 +243,9 @@ public final class YiwayDexBridge {
                         Object nc = getNc.invoke(null, i);
                         if (nc != null) {
                             post.invoke(nc, updateInterfacesId, new Object[]{Integer.valueOf(mask)});
+                            if (dialogsReloadId != 0) {
+                                post.invoke(nc, dialogsReloadId, new Object[0]);
+                            }
                         }
                     }
                 } catch (Throwable ignored) {

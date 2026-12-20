@@ -217,30 +217,75 @@ public final class YiwayNativeTweaks {
     }
 
     /**
-     * Shares a local file via Android Share Sheet (using FileProvider when available).
+     * Shares a local file via Android Share Sheet (FileProvider across cache/external dirs -> MediaStore.Downloads content:// URI -> fallback file://).
      */
     public static boolean shareFile(Activity act, String filePath, String mimeType, String chooserTitle) {
         if (act == null || filePath == null) return false;
         File src = new File(filePath);
-        if (!src.isFile()) return false;
+        if (!src.isFile()) {
+            Log.e(TAG, "shareFile: source missing: " + filePath);
+            return false;
+        }
+        String safeMime = (mimeType == null || mimeType.isEmpty()) ? "*/*" : mimeType;
         try {
             Uri uri = null;
+            // 1. Try FileProvider across all directories Telegram/exteraGram typically declares in file_paths.xml
             try {
                 Class<?> fpCls = Class.forName("androidx.core.content.FileProvider");
                 Method getUri = fpCls.getMethod("getUriForFile", Context.class, String.class, File.class);
                 String authority = act.getPackageName() + ".provider";
-                // Copy to external files dir / cache so FileProvider covers it
-                File extDir = act.getExternalCacheDir();
-                if (extDir != null) {
-                    File dst = new File(extDir, src.getName());
-                    copyFile(src, dst);
-                    uri = (Uri) getUri.invoke(null, act, authority, dst);
+                File[] candidates = new File[]{
+                        act.getExternalCacheDir(),
+                        act.getCacheDir(),
+                        act.getExternalFilesDir(null),
+                        act.getFilesDir(),
+                };
+                for (File dir : candidates) {
+                    if (dir == null) continue;
+                    try {
+                        File dst = new File(dir, src.getName());
+                        if (!dst.getAbsolutePath().equals(src.getAbsolutePath())) {
+                            copyFile(src, dst);
+                        }
+                        Uri u = (Uri) getUri.invoke(null, act, authority, dst);
+                        if (u != null) {
+                            uri = u;
+                            break;
+                        }
+                    } catch (Throwable inner) {
+                        Log.w(TAG, "FileProvider miss for " + dir + ": " + inner.getMessage());
+                    }
                 }
             } catch (Throwable fpErr) {
-                Log.w(TAG, "FileProvider fallback: " + fpErr.getMessage());
+                Log.w(TAG, "FileProvider unavailable: " + fpErr.getMessage());
             }
+            // 2. Android 10-16 guaranteed content:// URI via MediaStore.Downloads!
+            if (uri == null && Build.VERSION.SDK_INT >= 29) {
+                try {
+                    android.content.ContentValues cv = new android.content.ContentValues();
+                    cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, src.getName());
+                    cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, safeMime);
+                    cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/ylwayTweaks");
+                    Uri col = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                    Uri inserted = act.getContentResolver().insert(col, cv);
+                    if (inserted != null) {
+                        java.io.OutputStream out = act.getContentResolver().openOutputStream(inserted);
+                        if (out != null) {
+                            FileInputStream in = new FileInputStream(src);
+                            byte[] buf = new byte[8192];
+                            int n;
+                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                            in.close();
+                            out.close();
+                            uri = inserted;
+                        }
+                    }
+                } catch (Throwable msErr) {
+                    Log.w(TAG, "MediaStore share fallback err: " + msErr.getMessage());
+                }
+            }
+            // 3. Last-resort file:// URI
             if (uri == null) {
-                // Copy to public Downloads/ylwayTweaks/ or external files dir for sharing
                 File ext = act.getExternalFilesDir(null);
                 File shareCopy = ext != null ? new File(ext, src.getName()) : src;
                 if (!shareCopy.getAbsolutePath().equals(src.getAbsolutePath())) {
@@ -251,12 +296,14 @@ public final class YiwayNativeTweaks {
                 uri = Uri.fromFile(shareCopy);
             }
             Intent send = new Intent(Intent.ACTION_SEND);
-            send.setType((mimeType == null || mimeType.isEmpty()) ? "*/*" : mimeType);
+            send.setType(safeMime);
             send.putExtra(Intent.EXTRA_STREAM, uri);
             send.setClipData(ClipData.newRawUri(src.getName(), uri));
             send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             Intent chooser = Intent.createChooser(send, (chooserTitle == null || chooserTitle.isEmpty()) ? src.getName() : chooserTitle);
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             act.startActivity(chooser);
+            Log.i(TAG, "shareFile opened chooser uri=" + uri);
             return true;
         } catch (Throwable t) {
             Log.e(TAG, "shareFile failed: " + t.getMessage());

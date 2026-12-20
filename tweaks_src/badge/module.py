@@ -482,8 +482,11 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     lp_p.topMargin = _dp(4)
     card.addView(pills_row, lp_p)
 
-    # Support text (exteraGram & Cherrygram ALWAYS English!)
-    if etg_meta["has_etg"] and has_ch:
+    # Support / Team role text (exteraGram & Cherrygram ALWAYS English!)
+    ru = ctx.get_lang() == "ru"
+    if etg_meta["is_dev"] and not has_ch:
+        msg = f"{name} — команда exteraGram" if ru else f"{name} is part of the exteraGram team"
+    elif etg_meta["has_etg"] and has_ch:
         msg = ctx.tr("cb_supports_both", name=name)
     elif has_ch:
         msg = ctx.tr("cb_supports_cherry", name=name)
@@ -517,6 +520,36 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
         lp_cap = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
         lp_cap.topMargin = _dp(10)
         card.addView(cap_tv, lp_cap)
+
+    def _mk_btn(label: str, filled: bool, on_tap):
+        btn = TextView(act)
+        btn.setText(label)
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15)
+        btn.setTypeface(Typeface.DEFAULT_BOLD)
+        btn.setGravity(Gravity.CENTER)
+        btn.setPadding(0, _dp(13), 0, _dp(13))
+        gd = GradientDrawable()
+        gd.setCornerRadius(_dpf(22))
+        if filled:
+            gd.setColor(etg_col)
+            btn.setTextColor(contrast_on(etg_col))
+        else:
+            gd.setColor(surface_color())
+            btn.setTextColor(etg_col)
+        btn.setBackground(gd)
+        btn.setClickable(True)
+        btn.setOnClickListener(make_click(lambda _v: on_tap()))
+        apply_press_scale(ctx.plugin, btn)
+        return btn
+
+    # System / Developer team badges: ONLY 3D icon + role/caption + Close button (no Donate / How to get / Perks!)
+    if etg_meta["is_dev"] and not has_ch:
+        close_only = _mk_btn(ctx.tr("close"), True, lambda: sheet_ref[0].dismiss())
+        lp_cl = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        lp_cl.topMargin = _dp(16)
+        card.addView(close_only, lp_cl)
+        sheet_ref[0] = present_clean_sheet(ctx.plugin, act, card, canvas_bg_color())
+        return
 
     # Inline expandable panel with REAL native exteraGram perks & "How to get" icons!
     is_custom_or_side = bool(is_side_by_side or etg_meta["is_custom"])
@@ -561,27 +594,6 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     lp_ib = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
     lp_ib.topMargin = _dp(12)
     card.addView(info_box, lp_ib)
-
-    def _mk_btn(label: str, filled: bool, on_tap):
-        btn = TextView(act)
-        btn.setText(label)
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15)
-        btn.setTypeface(Typeface.DEFAULT_BOLD)
-        btn.setGravity(Gravity.CENTER)
-        btn.setPadding(0, _dp(13), 0, _dp(13))
-        gd = GradientDrawable()
-        gd.setCornerRadius(_dpf(22))
-        if filled:
-            gd.setColor(etg_col)
-            btn.setTextColor(contrast_on(etg_col))
-        else:
-            gd.setColor(surface_color())
-            btn.setTextColor(etg_col)
-        btn.setBackground(gd)
-        btn.setClickable(True)
-        btn.setOnClickListener(make_click(lambda _v: on_tap()))
-        apply_press_scale(ctx.plugin, btn)
-        return btn
 
     expanded = [False]
     sec_btn_ref = [None]
@@ -833,6 +845,59 @@ def on_unload(ctx):
     _hooks.clear()
 
 
+def _force_refresh_all_badges(ctx):
+    """Forces fresh sync of BOTH exteraGram badges and Cherrygram badges + full UI refresh."""
+    ru = ctx.get_lang() == "ru"
+    from ui.bulletin import BulletinHelper
+    from client_utils import get_last_fragment
+    run_on_ui_thread(lambda: BulletinHelper.show_info(
+        "Обновление значков ETG + Cherry…" if ru else "Refreshing all ETG + Cherry badges…",
+        get_last_fragment(),
+    ))
+
+    def _bg():
+        # 1. Trigger exteraGram's native ApiController / BadgesController sync
+        try:
+            bc_cls = JClass.forName("com.exteragram.messenger.badges.BadgesController")
+            f_inst = bc_cls.getDeclaredField("INSTANCE")
+            f_inst.setAccessible(True)
+            bc_inst = f_inst.get(None)
+            f_src = bc_cls.getDeclaredField("apiBadgeSource")
+            f_src.setAccessible(True)
+            api_src = f_src.get(bc_inst)
+            # Clear stale local cache flag via Kotlin sync if available, then trigger full load
+            try:
+                ac_cls = JClass.forName("com.exteragram.messenger.api.ApiController")
+                for mn in ("syncProfiles", "forceSync", "loadProfiles"):
+                    try:
+                        m = ac_cls.getMethod(mn)
+                        m.invoke(None)
+                        break
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+            if api_src is not None:
+                try:
+                    m_load = bc_cls.getDeclaredMethod("notifyBadgesChanged")
+                    m_load.setAccessible(True)
+                    m_load.invoke(bc_inst)
+                except Exception:
+                    pass
+        except Exception as e:
+            log(f"[ylwayTweaks:badge] ETG force sync warn: {e}")
+
+        # 2. Refresh Cherrygram T1+T2 lists & re-inject with full notification mask
+        _refresh_cherry_remote(ctx)
+        _notify_badges_changed(ctx)
+        run_on_ui_thread(lambda: BulletinHelper.show_success(
+            f"Значки обновлены ({len(_cherry_map)} Cherry)" if ru else f"Badges refreshed ({len(_cherry_map)} Cherry)",
+            get_last_fragment(),
+        ))
+
+    threading.Thread(target=_bg, daemon=True).start()
+
+
 def build_settings(ctx, sheet):
     ru = ctx.get_lang() == "ru"
     _re = lambda _v=None: _inject_badges(ctx)
@@ -847,7 +912,8 @@ def build_settings(ctx, sheet):
     sheet.add_switch("badge_profile_counter", "Двойной счётчик с иконками в профиле" if ru else "Dual icon counter in profile", default=True)
     sheet.new_group()
     sheet.add_action(
-        "Синхронизировать базу" if ru else "Sync database now",
-        on_click=lambda: threading.Thread(target=_refresh_cherry_remote, args=(ctx,), daemon=True).start(),
+        "Принудительно обновить все значки" if ru else "Force refresh all badges",
+        "Перезагружает кэш exteraGram + Cherrygram и перерисовывает чаты" if ru else "Resyncs exteraGram + Cherrygram cache and redraws all chats",
+        on_click=lambda: _force_refresh_all_badges(ctx),
         accent=True,
     )

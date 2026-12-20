@@ -139,13 +139,37 @@ def _handle_edit(ctx, context):
             d.dismiss()
         except ValueError:
             BulletinHelper.show_error("Неверный формат времени (HH:MM:SS)" if ru else "Invalid time (HH:MM:SS)", frag)
+        except Exception as e:
+            log(f"[ylwayTweaks:messages] save err: {e}")
 
-    b = AlertDialogBuilder(act)
-    b.set_title("МСГ эдитор" if ru else "MSG Editor")
-    b.set_view(layout)
-    b.set_positive_button(tr("ok"), _save)
-    b.set_negative_button(tr("cancel"), lambda d, _w: d.dismiss())
-    run_on_ui_thread(b.show)
+    def _show_dlg():
+        try:
+            from java import dynamic_proxy, jclass
+            from org.telegram.ui.ActionBar import AlertDialog
+            b = AlertDialog.Builder(act)
+            b.setTitle("МСГ эдитор" if ru else "MSG Editor")
+            b.setView(layout)
+            btn_cls = jclass("org.telegram.ui.ActionBar.AlertDialog$OnButtonClickListener")
+
+            class _Pos(dynamic_proxy(btn_cls)):
+                def onClick(self, dlg, which):
+                    _save(dlg, which)
+
+            class _Neg(dynamic_proxy(btn_cls)):
+                def onClick(self, dlg, which):
+                    try:
+                        dlg.dismiss()
+                    except Exception:
+                        pass
+
+            b.setPositiveButton(tr("ok"), _Pos())
+            b.setNegativeButton(tr("cancel"), _Neg())
+            b.show()
+        except Exception as e:
+            log(f"[ylwayTweaks:messages] dialog err: {e}")
+            BulletinHelper.show_error(f"MSG Editor: {e}", frag)
+
+    run_on_ui_thread(_show_dlg)
 
 
 def _handle_local_del(context):

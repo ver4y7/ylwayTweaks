@@ -26,7 +26,7 @@
       "desc_ru": "Объединяет Async, Foreground Service и гибернацию плагинов",
       "package": "store/tweaks/background.zip",
       "size_bytes": 5140,
-      "sha256": "6af300af83334fe6b453a9e44305554a585a0fb9b9d7159d7ecde363bacbfc68"
+      "sha256": "c858df9137b2f8d965a833a109cf8f7828bdd367d9f6368ba50d83dd1d298bea"
     },
     {
       "id": "download",
@@ -38,7 +38,7 @@
       "desc_ru": "Не отменяет активные загрузки при выходе из чата и сворачивании",
       "package": "store/tweaks/download.zip",
       "size_bytes": 2388,
-      "sha256": "f766312dbc0ab4cc3e5002c5ef2090ff5b586cf6d81f9e853bdf6f5e8359cdf0"
+      "sha256": "77e32633da151f621d990d3a2c54b90f89a4c8c7be3801daa348713607e81d95"
     },
     {
       "id": "badge",
@@ -49,8 +49,8 @@
       "desc": "Cherrygram badges, Epic tiers, Custom $50 badges & 3D showcase",
       "desc_ru": "Значки Cherrygram, Epic-уровни, Custom $50 бейджи и 3D-окно",
       "package": "store/tweaks/badge.zip",
-      "size_bytes": 9150,
-      "sha256": "49ddf5d037eb3c68158dadbfc5b94ea0b6c25ea14e8833e3e159e3a939b01dd4"
+      "size_bytes": 9879,
+      "sha256": "b5b015765462ad0f3778b2f0c350a0ac8fbe7e88bca12ae320d1e8c643f56032"
     },
     {
       "id": "photo",
@@ -61,8 +61,8 @@
       "desc": "HiRez HD 4080px + Google Photo Picker in attachment menu",
       "desc_ru": "HiRez HD 4080px + Google Photo Picker в меню вложений",
       "package": "store/tweaks/photo.zip",
-      "size_bytes": 29803,
-      "sha256": "5df6ea69a5b6a4525344d037a82459d3041e961074d9e34aab3d4c0f6f58edab"
+      "size_bytes": 29797,
+      "sha256": "8c6d61bc04b02acf92b0dd37a27a2d29307abb4fb0f721f7d202e48cad061458"
     },
     {
       "id": "pill",
@@ -73,8 +73,8 @@
       "desc": "Moves Pill Stack from search bar into the main header",
       "desc_ru": "Перенос Pill Stack из поиска в шапку главного экрана",
       "package": "store/tweaks/pill.zip",
-      "size_bytes": 15245,
-      "sha256": "4193e2499b62fe529047ec290d3968ff4867772866b4cc50db0190b568f350e4"
+      "size_bytes": 15362,
+      "sha256": "041d842d16fbd3db9167caeae7fa9540408d4b686efef6844c5e21299f09574a"
     },
     {
       "id": "marquee",
@@ -86,7 +86,7 @@
       "desc_ru": "Плавная прокрутка длинных заголовков и имён",
       "package": "store/tweaks/marquee.zip",
       "size_bytes": 1470,
-      "sha256": "683a874f607130e6136a5e50a7dd65b99039c9757647afb84ac28e7a698e3c3b"
+      "sha256": "41700aca4c6d24ad33c499aed4770156171a4fc462b350aa434cdab20b60b3ed"
     },
     {
       "id": "tdesktop",
@@ -98,7 +98,7 @@
       "desc_ru": "Время захода в стиле TDesktop (плюс встроенный тумблер ETG)",
       "package": "store/tweaks/tdesktop.zip",
       "size_bytes": 2368,
-      "sha256": "7c3f108cf03a1af445253f1e202f4ee22d737fca645401a458d6b4293c8fc0ee"
+      "sha256": "7d3e0e65a7ea211c441adf26485e6d3d919d229a6526049cafc1d0a52eca9f6b"
     },
     {
       "id": "zwy",
@@ -109,8 +109,8 @@
       "desc": "CompactPlugins + Material 3 settings list (zero ZwyLib)",
       "desc_ru": "CompactPlugins + Material 3 список настроек без ZwyLib",
       "package": "store/tweaks/zwy.zip",
-      "size_bytes": 38316,
-      "sha256": "403480f4f42adf2d02a133d9ad9ef041dc3263d3cb31db89a0efe28e4476029e"
+      "size_bytes": 38317,
+      "sha256": "4c75ce7c34b87b4085bda32431122c02c645ab12e49f6b3b255d3b7ada4a5847"
     },
     {
       "id": "export",
@@ -122,7 +122,7 @@
       "desc_ru": "Экспорт и отправка .plugin, .elyx, .eaf и .ylwaypkg; импорт через проводник",
       "package": "store/tweaks/export.zip",
       "size_bytes": 3721,
-      "sha256": "8c2b6384ba899c0f88eb098da5041e245c5830bad4e449ad4215721a581bb19b"
+      "sha256": "984eb95ff97fb984ae1bacf1ef9dce7115e8fd256255aee9558fb23cc1698809"
     },
     {
       "id": "shortcuts",
@@ -134,7 +134,7 @@
       "desc_ru": "Ярлыки на рабочий стол для плагинов и их настроек",
       "package": "store/tweaks/shortcuts.zip",
       "size_bytes": 1499,
-      "sha256": "59fee18e5e5e2333213dfbbcae9a8b3ab3850005f5ea32c90a561ca387bd506c"
+      "sha256": "c0f5db43f08be4f42cb656687ab7565091a0e56effaa57eeef5134d00db318ca"
     },
     {
       "id": "stickers",
@@ -146,7 +146,7 @@
       "desc_ru": "Отправка стикеров без привязки к исходному стикерпаку",
       "package": "store/tweaks/stickers.zip",
       "size_bytes": 1431,
-      "sha256": "274b23a915e6582ca31a80c2a0d0a30802a961ba24cafa9eca15b0e23f856362"
+      "sha256": "e7e2407134ad88939e05e707ec15382beb69447eff80096e9c8ec9fdefd762cd"
     },
     {
       "id": "names",
@@ -158,7 +158,7 @@
       "desc_ru": "Локальные имена контактов, групп и каналов",
       "package": "store/tweaks/names.zip",
       "size_bytes": 2818,
-      "sha256": "308688c170c2479dae71cb8fa563c1bbd663afe446ef8052ed414dc13e1b4965"
+      "sha256": "8f577f6c13ef1c6ceb68499dd80ab3a1e1d4d2d8613a682327e036913fbf7854"
     },
     {
       "id": "messages",
@@ -169,8 +169,8 @@
       "desc": "Local message editing, timestamps & local deletion",
       "desc_ru": "Локальное изменение текста, времени и удаление сообщений",
       "package": "store/tweaks/messages.zip",
-      "size_bytes": 2977,
-      "sha256": "0cef77e1fa859d97611e128b16f38044ad37019b4702f8e7e33521f54f87dd6b"
+      "size_bytes": 3155,
+      "sha256": "5dd18e07daa92bdffe499f9dd2cf9c5a5efb7fe6a7a13b9fdda0b08eaf036648"
     },
     {
       "id": "security",
@@ -182,7 +182,7 @@
       "desc_ru": "Защита от фишинга и трекеров (ленивый mmap-индекс / Lite)",
       "package": "store/tweaks/security.zip",
       "size_bytes": 4784,
-      "sha256": "620e6b234d9a7a15744c515352284a64e4e0b05d84f807e2f1fe1ef6305f00f2"
+      "sha256": "54a4ce08d024f58eb362de6d2d02d1e34bf24d3d81ad8e438a462ac6e8a035f4"
     },
     {
       "id": "bot_login",
@@ -193,8 +193,8 @@
       "desc": "Log in to bot accounts using their API token (native DEX)",
       "desc_ru": "Вход в аккаунт бота по API-токену (нативный DEX)",
       "package": "store/tweaks/bot_login.zip",
-      "size_bytes": 21432,
-      "sha256": "e21d7163e0ac1c25c18b352396cdadde89077a979545b0d2bbe7632f647a3b13"
+      "size_bytes": 21427,
+      "sha256": "41669777800025728858786cca4b9ac506b0d1a01b9c8760548931bb336db813"
     }
   ]
 }

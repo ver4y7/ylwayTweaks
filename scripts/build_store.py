@@ -107,6 +107,13 @@ def _adapt_legacy_module(src_path: Path, replacements: dict) -> str:
     return txt
 
 
+def _zip_write_bytes(zf: zipfile.ZipFile, arcname: str, data: bytes):
+    zi = zipfile.ZipInfo(arcname, date_time=(2026, 1, 1, 0, 0, 0))
+    zi.compress_type = zipfile.ZIP_DEFLATED
+    zi.external_attr = 0o644 << 16
+    zf.writestr(zi, data)
+
+
 def main():
     if OUT_STORE.exists():
         shutil.rmtree(OUT_STORE)
@@ -120,26 +127,26 @@ def main():
                 mod_py = SRC_TWEAKS / tid / "module.py"
                 if not mod_py.is_file():
                     raise FileNotFoundError(mod_py)
-                zf.write(mod_py, "module.py")
+                _zip_write_bytes(zf, "module.py", mod_py.read_bytes())
             else:
                 legacy_py = OLD_MODS / old_file
                 if not legacy_py.is_file():
                     raise FileNotFoundError(legacy_py)
                 adapted = _adapt_legacy_module(legacy_py, repl or {})
-                zf.writestr("module.py", adapted.encode("utf-8"))
+                _zip_write_bytes(zf, "module.py", adapted.encode("utf-8"))
 
             for ex in extras:
                 if ex.endswith(".dex"):
                     dex_file = ROOT / "assets" / "dex" / ex
                     if dex_file.is_file():
-                        zf.write(dex_file, ex)
+                        _zip_write_bytes(zf, ex, dex_file.read_bytes())
                 elif ex == "gpp":
                     gpp_root = ROOT / "assets" / "gpp"
                     if gpp_root.is_dir():
                         for f in sorted(gpp_root.rglob("*")):
                             if f.is_file() and "__pycache__" not in f.parts:
                                 rel = f.relative_to(gpp_root).as_posix()
-                                zf.write(f, f"gpp/{rel}")
+                                _zip_write_bytes(zf, f"gpp/{rel}", f.read_bytes())
 
         raw = zip_path.read_bytes()
         sha = hashlib.sha256(raw).hexdigest()
