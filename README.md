@@ -1,33 +1,38 @@
 # ylwayTweaks
 
-Единый оптимизированный набор твиков для **exteraGram 13.4.6+** с настройками в стиле **Material Design 3 Expressive** (по мотивам `hs6`).
-Автор: **@ylway**.
+Modular tweaks loader and catalog for exteraGram 13.4.6+ (Android 8–16).
+Author: `@ylway`
 
-## Состав (16 модулей)
-- **Фон и производительность**: `Async`, `Don't kill the download`, `Foreground Service`, `Exterium Reborn`
-- **Интерфейс и значки**: `Cherry Badges v2` (3D-окно, `#номера`, уровни Standard/Epic, сохранение кастомных `$50` бейджей, счётчик в профиле), `Фото` (HiRez 4080px + Google Photo Picker), `Пилл`, `Эффект marquee`, `ТDesktop` (включает нативный `relativeLastSeen` в ETG 13.4.6), `Zwy Tweaks` (`CompactPlugins` + `MaterialSettingsList` без `ZwyLib`)
-- **Инструменты и защита**: `Плагин экспорт` (`.plugin`, `.elyx`, `.eaf`, `.ylwaypkg` с настройками и папками), `Ярлыки`, `Анонимус стикерс`, `Локал нейм`, `МСГ эдитор`, `Link Guard` (`mmap`-индекс с 0 МБ в RAM / `Lite`-режим)
+The loader (`ylwayTweaks.elyx`) ships only the shared native runtime (`classes.dex`), UI, and GitHub catalog client. Tweaks are installed, updated, and removed directly from this repository (`store/tweaks/` + `catalog.json`) with SHA-256 verification.
 
-## Сборка
+## Tweaks
+
+- **Background** — keep-alive engine (`Ping` / `Hook` / `Service` / `Hybrid`), `NotificationsService` chronometer, and optional plugin hibernation.
+- **Download** — keeps active file downloads running in background with preview filtering and manual cancel support.
+- **Badge** — Cherrygram badges (`Classic` / `Epic` / `Dev`), custom `$50` badge preservation, profile dual-icon counter, 3D showcase with native perks.
+- **Photo** — HiRez limit (up to 4080px) and Google Photo Picker integration.
+- **Pill** — moves Pill Stack to the main header (`pillstack.dex`).
+- **Marquee** — scrolling text for long titles and names.
+- **TDesktop** — TDesktop-style last seen formatting.
+- **Zwy Tweaks** — CompactPlugins + Material settings list (`msl.dex`, no ZwyLib).
+- **Plugin Export** — export/share `.plugin`, `.elyx`, `.eaf`, or full `.ylwaypkg` bundles with settings/data and import via file picker.
+- **Shortcuts** — pin plugin settings shortcuts to the home screen.
+- **Anonymous Stickers** — strip sticker set links when sending stickers.
+- **Local Names** — local display name overrides for users and chats.
+- **Message Editor** — local message edits, timestamp edits, and local deletion.
+- **Security** — phishing/tracker link guard (lazy `mmap` index or lite mode).
+
+## Build
+
 ```bash
+python3 scripts/build_store.py
 python3 scripts/build_elyx.py
 ```
-Готовый файл появится в `build/ylwayTweaks.elyx`.
 
-## Установка через ADB (с удалением дублей)
+Output: `build/ylwayTweaks.elyx` and `store/tweaks/*.zip`.
+
+## Install via ADB
+
 ```bash
 bash scripts/deploy_adb.sh
 ```
-
-## Подключение GitHub (из Linux через Vivaldi)
-1. В терминале выполни:
-   ```bash
-   gh auth login
-   ```
-2. Выбери: `GitHub.com` → `HTTPS` → `Yes` → `Login with a web browser`.
-3. Скопируй одноразовый код из терминала, открой ссылку в Vivaldi (где ты уже залогинен) и вставь код.
-4. После авторизации запусти:
-   ```bash
-   bash scripts/publish_github.sh ylwayTweaks
-   ```
-Скрипт сам создаст репозиторий, пропишет твой ник в `catalog.json` и запушит код.

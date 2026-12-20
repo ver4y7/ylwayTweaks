@@ -27,7 +27,7 @@ from base_plugin import AppEvent, BasePlugin, MethodHook
 from client_utils import get_last_fragment
 from com.exteragram.messenger.plugins import PluginsController
 from dalvik.system import DexClassLoader, InMemoryDexClassLoader
-from java import dynamic_proxy, jarray, jboolean, jdouble, jfloat, jint, jlong
+from java import dynamic_proxy, jarray, jboolean, jclass, jdouble, jfloat, jint, jlong
 from java.io import File as JFile
 from java.lang import Boolean as JBoolean, Class as JClass, Object
 from java.nio import ByteBuffer
@@ -166,8 +166,28 @@ class _PluginContext:
         self.plugin._reload_ui()
 
 
+class _ActivityResultHook(MethodHook):
+    """Routes system file picker (SAF) results back into YiwayNativeTweaks."""
+
+    def __init__(self, plugin):
+        self.plugin = plugin
+
+    def before_hooked_method(self, param):
+        try:
+            nt = self.plugin.get_java_class("com.ylway.tweaks.YiwayNativeTweaks")
+            if nt is None:
+                return
+            req_code = int(param.args[0])
+            res_code = int(param.args[1])
+            data = param.args[2] if len(param.args) > 2 else None
+            if bool(nt.handleActivityResult(param.thisObject, req_code, res_code, data)):
+                param.setResult(None)
+        except Exception as e:
+            log(f"[ylwayTweaks] onActivityResult warn: {e}")
+
+
 class _ActionBarMenuHook(MethodHook):
-    """Replaces ETG's standalone translate/reset buttons with a single 3-dots menu on ylwayTweaks."""
+    """Replaces ETG's standalone translate/reset buttons with Telegram's native themed 3-dots popup menu."""
 
     def __init__(self, plugin):
         self.plugin = plugin
@@ -207,9 +227,44 @@ class _ActionBarMenuHook(MethodHook):
             if menu is None or menu.getItem(9701) is not None:
                 return
             from org.telegram.messenger import R
+            from org.telegram.ui.ActionBar import ActionBar
             more = menu.addItem(9701, R.drawable.ic_ab_other)
             more.setContentDescription("Menu")
-            more.setOnClickListener(make_click(lambda v: self.plugin._show_overflow_menu(v)))
+            is_sys = (get_lang_mode() == "sys")
+            ic_tr = getattr(R.drawable, "msg_translate", R.drawable.ic_ab_other)
+            ic_upd = getattr(R.drawable, "msg_retry", R.drawable.ic_ab_other)
+            ic_info = getattr(R.drawable, "msg_info", R.drawable.ic_ab_other)
+            ic_link = getattr(R.drawable, "msg_link", R.drawable.ic_ab_other)
+            more.addSubItem(9711, ic_tr, tr("menu_english") if is_sys else tr("menu_translate"))
+            more.addSubItem(9712, ic_upd, tr("menu_check_updates"))
+            more.addSubItem(9713, ic_info, tr("menu_status"))
+            more.addSubItem(9714, ic_link, tr("menu_open_github"))
+
+            plugin_ref = self.plugin
+
+            def _handle_id(iid: int):
+                if iid == 9711:
+                    plugin_ref._toggle_language()
+                elif iid == 9712:
+                    plugin_ref._refresh_catalog(notify=True)
+                elif iid == 9713:
+                    plugin_ref._open_status_sheet()
+                elif iid == 9714:
+                    o, r, _ = plugin_ref._gh_coords()
+                    plugin_ref._open_url(f"https://github.com/{o}/{r}")
+
+            from org.telegram.ui.ActionBar import ActionBarMenuItem
+
+            class _Delegate(dynamic_proxy(ActionBarMenuItem.ActionBarMenuItemDelegate)):
+                def onItemClick(inner_self, item_id):
+                    try:
+                        _handle_id(int(item_id))
+                    except Exception as e:
+                        log(f"[ylwayTweaks] subitem err: {e}")
+
+            d = _Delegate()
+            _PROXY_KEEP.append(d)
+            more.setDelegate(d)
         except Exception as e:
             log(f"[ylwayTweaks] header menu hook warn: {e}")
 
@@ -368,6 +423,15 @@ class YiwayTweaksPlugin(BasePlugin):
         except Exception as e:
             log(f"[ylwayTweaks] PluginSettingsActivity hook skipped: {e}")
             self._header_hook_ok = False
+        try:
+            la = JClass.forName("org.telegram.ui.LaunchActivity")
+            for m in la.getDeclaredMethods():
+                if m.getName() == "onActivityResult" and len(m.getParameterTypes()) == 3:
+                    m.setAccessible(True)
+                    self.hook_method(m, _ActivityResultHook(self))
+                    break
+        except Exception as e:
+            log(f"[ylwayTweaks] LaunchActivity.onActivityResult hook warn: {e}")
 
     def _register_loader_modules(self):
         """Expose loader submodules under 'ylway_pkg' for dynamically downloaded tweaks."""
@@ -600,21 +664,33 @@ class YiwayTweaksPlugin(BasePlugin):
         if act is None:
             return
         name = self._tweak_title(meta)
-        b = AlertDialogBuilder(act)
-        b.setTitle(tr("confirm_remove_title", name=name))
-        b.setMessage(tr("confirm_remove_msg", name=name))
 
-        def _do(d, _w):
-            d.dismiss()
-            self._unload_tweak_module(tid)
-            uninstall_tweak(self.config.get_store_dir(), tid)
-            self._module_errors.pop(tid, None)
-            BulletinHelper.show_success(tr("tweak_removed", name=name), get_last_fragment())
-            self._reload_ui()
+        def _do():
+            try:
+                self._unload_tweak_module(tid)
+                uninstall_tweak(self.config.get_store_dir(), tid)
+                self._module_errors.pop(tid, None)
+                BulletinHelper.show_success(tr("tweak_removed", name=name), get_last_fragment())
+                self._reload_ui()
+            except Exception as e:
+                BulletinHelper.show_error(str(e), get_last_fragment())
 
-        b.setPositiveButton(tr("btn_uninstall"), _do)
-        b.setNegativeButton(tr("cancel"), lambda d, _w: d.dismiss())
-        b.show()
+        nt = self.get_java_class("com.ylway.tweaks.YiwayNativeTweaks")
+        if nt is not None:
+            from java.lang import Runnable as JRunnable
+
+            class _Run(dynamic_proxy(JRunnable)):
+                def run(inner_self):
+                    run_on_ui_thread(_do)
+
+            r = _Run()
+            _PROXY_KEEP.append(r)
+            nt.showConfirmDialog(
+                act, tr("confirm_remove_title", name=name), tr("confirm_remove_msg", name=name),
+                tr("btn_uninstall"), tr("cancel"), True, r,
+            )
+        else:
+            _do()
 
     def _toggle_module(self, tid: str, checked: bool):
         pair = self._loaded_mods.get(tid)
@@ -727,6 +803,34 @@ class YiwayTweaksPlugin(BasePlugin):
         act = frag.getParentActivity() if frag else None
         if act is None:
             return
+        nt = self.get_java_class("com.ylway.tweaks.YiwayNativeTweaks")
+        if nt is not None:
+            from android.webkit import ValueCallback
+
+            def _on_picked(path_str):
+                p = str(path_str or "").strip()
+                if not p:
+                    return
+                try:
+                    raw = str(nt.readFileUtf8(p))
+                    data = json.loads(raw)
+                    n = self.config.load_all(data)
+                    self._sync_lang()
+                    run_on_ui_thread(lambda: BulletinHelper.show_success(tr("backup_restored", n=n, path=os.path.basename(p)), get_last_fragment()))
+                    self._reload_ui()
+                except Exception as e:
+                    run_on_ui_thread(lambda: BulletinHelper.show_error(str(e), get_last_fragment()))
+
+            class _Cb(dynamic_proxy(ValueCallback)):
+                def onReceiveValue(inner_self, val):
+                    _on_picked(val)
+
+            cb = _Cb()
+            _PROXY_KEEP.append(cb)
+            dst = os.path.join(self.config.get_data_dir(), "picked_restore.json")
+            if bool(nt.openSystemFilePicker(act, "application/json", dst, cb)):
+                return
+        # Fallback: pick from local ylwayTweaks_data/
         d = self.config.get_data_dir()
         files = sorted(
             (f for f in os.listdir(d) if f.endswith(".json") and ("backup" in f or "settings" in f)),
@@ -735,48 +839,51 @@ class YiwayTweaksPlugin(BasePlugin):
         if not files:
             BulletinHelper.show_info(tr("backup_none"), frag)
             return
+        if nt is not None:
+            from android.webkit import ValueCallback
 
-        from android.app import AlertDialog as AndroidAlertDialog
-        from android.content import DialogInterface
+            class _PickCb(dynamic_proxy(ValueCallback)):
+                def onReceiveValue(inner_self, idx):
+                    fp = os.path.join(d, files[int(idx)])
+                    try:
+                        with open(fp, "r", encoding="utf-8") as f:
+                            data = json.load(f)
+                        n = self.config.load_all(data)
+                        self._sync_lang()
+                        BulletinHelper.show_success(tr("backup_restored", n=n, path=os.path.basename(fp)), get_last_fragment())
+                        self._reload_ui()
+                    except Exception as e:
+                        BulletinHelper.show_error(str(e), get_last_fragment())
 
-        class _Pick(dynamic_proxy(DialogInterface.OnClickListener)):
-            def onClick(inner_self, dlg, which):
-                fp = os.path.join(d, files[int(which)])
-                try:
-                    with open(fp, "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                    n = self.config.load_all(data)
-                    self._sync_lang()
-                    BulletinHelper.show_success(tr("backup_restored", n=n, path=os.path.basename(fp)), get_last_fragment())
-                    self._reload_ui()
-                except Exception as e:
-                    BulletinHelper.show_error(str(e), get_last_fragment())
-
-        b = AndroidAlertDialog.Builder(act)
-        b.setTitle(tr("btn_restore"))
-        listener = _Pick()
-        _PROXY_KEEP.append(listener)
-        b.setItems(jarray("java.lang.CharSequence")(files), listener)
-        b.setNegativeButton(tr("cancel"), None)
-        b.show()
+            pcb = _PickCb()
+            _PROXY_KEEP.append(pcb)
+            nt.showPickerDialog(act, tr("btn_restore"), jarray(jclass("java.lang.String"))(files), tr("cancel"), pcb)
 
     def _reset_settings(self):
         frag = get_last_fragment()
         act = frag.getParentActivity() if frag else None
         if act is None:
             return
-        b = AlertDialogBuilder(act)
-        b.setTitle(tr("btn_reset"))
-        b.setMessage(tr("reset_confirm"))
-        b.setPositiveButton(tr("ok"), lambda d, _w: (
-            self.config.reset_all(),
-            self._sync_lang(),
-            BulletinHelper.show_success(tr("reset_done"), get_last_fragment()),
-            self._reload_ui(),
-            d.dismiss(),
-        ))
-        b.setNegativeButton(tr("cancel"), lambda d, _w: d.dismiss())
-        b.show()
+
+        def _do():
+            self.config.reset_all()
+            self._sync_lang()
+            BulletinHelper.show_success(tr("reset_done"), get_last_fragment())
+            self._reload_ui()
+
+        nt = self.get_java_class("com.ylway.tweaks.YiwayNativeTweaks")
+        if nt is not None:
+            from java.lang import Runnable as JRunnable
+
+            class _Run(dynamic_proxy(JRunnable)):
+                def run(inner_self):
+                    run_on_ui_thread(_do)
+
+            r = _Run()
+            _PROXY_KEEP.append(r)
+            nt.showConfirmDialog(act, tr("btn_reset"), tr("reset_confirm"), tr("ok"), tr("cancel"), True, r)
+        else:
+            _do()
 
     def _switch_tab(self, idx: int):
         idx = int(idx)

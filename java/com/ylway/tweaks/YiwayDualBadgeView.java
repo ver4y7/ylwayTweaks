@@ -1,12 +1,14 @@
 package com.ylway.tweaks;
 
 import android.animation.ValueAnimator;
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Camera;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.RadialGradient;
@@ -29,20 +31,68 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 /**
- * Interactive 3D badge showcase for ylwayTweaks Badge module (v0.1).
- * Fixes:
- * - Zero square background artifact in dark theme (removed un-layered SRC_ATOP drawRect sheen!)
- * - Authentic Cherrygram palette: Standard burgundy (#C6284F, NO particles), Epic glowing cyan-blue (#2EA6FF, WITH particles)
- * - Pure-Java inline dual-icon Spannable builder for profile floating HintView2 (shows BOTH Custom/Arrow AND Cherry icons!)
+ * Interactive 3D badge showcase for ylwayTweaks Badge module.
+ * - Standard ETG Arrow uses exteraGram's real OpenGL GLIconTextureView (SupporterArrowView) with engraved #number
+ * - Custom $50 & Cherry badges render true extruded 3D perspective (stacked depth layers + rim highlight + inertia fling spin)
+ * - Rotating MD3 scalloped aura behind each badge (zero square dark-mode box!)
+ * - Crisp twinkling 4-point star sparkles ONLY on Custom $50 & Epic Blue Cherry (none on standard arrow or Classic Cherry)
+ * - Native perks & "How to get" helpers embed real SupporterPerks / SupporterFeatureCell views with icons
  */
 public final class YiwayDualBadgeView {
 
-    public static final int CHERRY_STD_COLOR = 0xFFC6284F;   // Cherrygram classic burgundy/crimson
-    public static final int CHERRY_EPIC_COLOR = 0xFF2EA6FF;  // Cherrygram Epic glowing blue
+    public static final int CHERRY_STD_COLOR = 0xFFC6284F;
+    public static final int CHERRY_EPIC_COLOR = 0xFF2EA6FF;
     public static final int CHERRY_EPIC_GLOW = 0xFF56C2FF;
     public static final int CHERRY_DEV_COLOR = 0xFFE53955;
 
     private YiwayDualBadgeView() {}
+
+    /**
+     * Tries to create exteraGram's native 3D OpenGL spinning arrow (with engraved #number) and NO sparkles.
+     */
+    public static FrameLayout createNative3DArrowHeader(
+            Context ctx,
+            Object resourcesProvider,
+            String engravedNumber,
+            int accentColor
+    ) {
+        FrameLayout root = new FrameLayout(ctx);
+        root.setBackgroundColor(Color.TRANSPARENT);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
+        root.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, YiwayDexBridge.dp(178f)
+        ));
+
+        try {
+            Class<?> savCls = Class.forName("com.exteragram.messenger.components.supporter.SupporterArrowView");
+            Class<?> rpCls = Class.forName("org.telegram.ui.ActionBar.Theme$ResourcesProvider");
+            Method shiftM = savCls.getMethod("shiftColor", int.class, float.class, float.class, float.class);
+            int c1 = (Integer) shiftM.invoke(null, accentColor, -10f, 0.75f, 1.15f);
+            int c2 = (Integer) shiftM.invoke(null, accentColor, 18f, 0.6f, 1.1f);
+            int bg = Color.argb(128, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
+            Method createM = savCls.getMethod("createIcon", Context.class, rpCls, int.class, int.class, int.class);
+            View glView = (View) createM.invoke(null, ctx, resourcesProvider, c1, c2, bg);
+            if (glView != null) {
+                if (engravedNumber != null && !engravedNumber.isEmpty()) {
+                    try {
+                        Method setNum = savCls.getMethod("setNumber", glView.getClass(), String.class);
+                        setNum.invoke(null, glView, engravedNumber);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                int size = YiwayDexBridge.dp(156f);
+                root.addView(glView, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+                return root;
+            }
+        } catch (Throwable ignored) {
+        }
+        // Fallback: extruded 3D canvas without sparkles
+        Badge3DCanvas fallback = new Badge3DCanvas(ctx, 0, 5391059537102927631L, accentColor, accentColor, 122f, 52, false, true);
+        int size = YiwayDexBridge.dp(150f);
+        root.addView(fallback, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+        return root;
+    }
 
     public static FrameLayout createCombined3DHeader(
             Context ctx,
@@ -56,26 +106,16 @@ public final class YiwayDualBadgeView {
         root.setBackgroundColor(Color.TRANSPARENT);
         root.setClipChildren(false);
         root.setClipToPadding(false);
-        int h = YiwayDexBridge.dp(172f);
         root.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, h
+                ViewGroup.LayoutParams.MATCH_PARENT, YiwayDexBridge.dp(178f)
         ));
 
         int glowColor = isEpicBlue ? CHERRY_EPIC_GLOW : accentColor;
-        if (showParticles) {
-            View particles = tryCreateStarParticles(ctx, glowColor);
-            if (particles != null) {
-                particles.setBackgroundColor(Color.TRANSPARENT);
-                root.addView(particles, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        Gravity.CENTER
-                ));
-            }
-        }
-
-        Badge3DCanvas badgeView = new Badge3DCanvas(ctx, account, docId, accentColor, glowColor, 122f, isEpicBlue ? 92 : 48);
-        int size = YiwayDexBridge.dp(146f);
+        Badge3DCanvas badgeView = new Badge3DCanvas(
+                ctx, account, docId, accentColor, glowColor, 120f,
+                showParticles ? 92 : 46, showParticles, true
+        );
+        int size = YiwayDexBridge.dp(158f);
         root.addView(badgeView, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
         return root;
     }
@@ -86,33 +126,18 @@ public final class YiwayDualBadgeView {
             long leftDocId,
             long cherryDocId,
             int leftTint,
+            boolean leftIsCustom,
             boolean cherryEpicBlue,
             boolean cherryDev,
-            boolean showParticles
+            boolean showCherryParticles
     ) {
         FrameLayout root = new FrameLayout(ctx);
         root.setBackgroundColor(Color.TRANSPARENT);
         root.setClipChildren(false);
         root.setClipToPadding(false);
-        int h = YiwayDexBridge.dp(164f);
         root.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, h
+                ViewGroup.LayoutParams.MATCH_PARENT, YiwayDexBridge.dp(170f)
         ));
-
-        int cherryColor = cherryDev ? CHERRY_DEV_COLOR : (cherryEpicBlue ? CHERRY_EPIC_COLOR : CHERRY_STD_COLOR);
-        int cherryGlow = cherryEpicBlue ? CHERRY_EPIC_GLOW : cherryColor;
-
-        if (showParticles) {
-            View particles = tryCreateStarParticles(ctx, cherryEpicBlue ? CHERRY_EPIC_GLOW : leftTint);
-            if (particles != null) {
-                particles.setBackgroundColor(Color.TRANSPARENT);
-                root.addView(particles, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        Gravity.CENTER
-                ));
-            }
-        }
 
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -121,15 +146,22 @@ public final class YiwayDualBadgeView {
         row.setClipChildren(false);
         row.setClipToPadding(false);
 
-        int size = YiwayDexBridge.dp(116f);
-        Badge3DCanvas left = new Badge3DCanvas(ctx, account, leftDocId, leftTint, leftTint, 92f, 52);
+        int size = YiwayDexBridge.dp(132f);
+        Badge3DCanvas left = new Badge3DCanvas(
+                ctx, account, leftDocId, leftTint, leftTint, 92f,
+                leftIsCustom ? 82 : 48, leftIsCustom, true
+        );
         LinearLayout.LayoutParams lpL = new LinearLayout.LayoutParams(size, size);
-        lpL.rightMargin = YiwayDexBridge.dp(20f);
+        lpL.rightMargin = YiwayDexBridge.dp(14f);
         row.addView(left, lpL);
 
-        Badge3DCanvas right = new Badge3DCanvas(ctx, account, cherryDocId, cherryColor, cherryGlow, 92f, cherryEpicBlue ? 98 : 42);
-        LinearLayout.LayoutParams lpR = new LinearLayout.LayoutParams(size, size);
-        row.addView(right, lpR);
+        int cherryColor = cherryDev ? CHERRY_DEV_COLOR : (cherryEpicBlue ? CHERRY_EPIC_COLOR : CHERRY_STD_COLOR);
+        int cherryGlow = cherryEpicBlue ? CHERRY_EPIC_GLOW : cherryColor;
+        Badge3DCanvas right = new Badge3DCanvas(
+                ctx, account, cherryDocId, cherryColor, cherryGlow, 92f,
+                showCherryParticles ? 96 : 42, showCherryParticles, true
+        );
+        row.addView(right, new LinearLayout.LayoutParams(size, size));
 
         root.addView(row, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -140,9 +172,84 @@ public final class YiwayDualBadgeView {
     }
 
     /**
-     * Builds a Spannable with real inline badge icons for SupporterBadgeHint (profile floating pill).
-     * e.g. [Custom/Arrow icon] #3265  •  [Cherry icon] #287
+     * Populates a LinearLayout with exteraGram's native SupporterPerks rows (real icons + localized text!).
      */
+    public static boolean populateNativePerks(final LinearLayout target, Activity act, Object resourcesProvider) {
+        if (target == null || act == null) return false;
+        try {
+            Class<?> spCls = Class.forName("com.exteragram.messenger.components.supporter.SupporterPerks");
+            Class<?> cbCls = Class.forName("org.telegram.messenger.Utilities$Callback");
+            Class<?> rpCls = Class.forName("org.telegram.ui.ActionBar.Theme$ResourcesProvider");
+            Object cb = java.lang.reflect.Proxy.newProxyInstance(
+                    cbCls.getClassLoader(),
+                    new Class<?>[]{cbCls},
+                    new java.lang.reflect.InvocationHandler() {
+                        @Override
+                        public Object invoke(Object proxy, Method method, Object[] args) {
+                            if ("run".equals(method.getName()) && args != null && args.length > 0 && args[0] instanceof View) {
+                                View v = (View) args[0];
+                                target.addView(v, new LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                                ));
+                            }
+                            return null;
+                        }
+                    }
+            );
+            Method addTo = spCls.getMethod("addTo", Activity.class, cbCls, rpCls, View.OnClickListener.class, View.OnClickListener.class, View.OnClickListener.class);
+            addTo.invoke(null, act, cb, resourcesProvider, null, null, null);
+            return target.getChildCount() > 0;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Populates a LinearLayout with exteraGram's native SupporterFeatureCell "How to get" rows (real icons!).
+     */
+    public static boolean populateNativeHowToGet(LinearLayout target, Context ctx, Object resourcesProvider, boolean isCustom) {
+        if (target == null || ctx == null) return false;
+        try {
+            Class<?> cellCls = Class.forName("com.exteragram.messenger.components.supporter.SupporterFeatureCell");
+            Class<?> rpCls = Class.forName("org.telegram.ui.ActionBar.Theme$ResourcesProvider");
+            Class<?> rDraw = Class.forName("org.telegram.messenger.R$drawable");
+            Class<?> rStr = Class.forName("org.telegram.messenger.R$string");
+            Class<?> lcCls = Class.forName("org.telegram.messenger.LocaleController");
+            Method getStr = lcCls.getMethod("getString", int.class);
+            Method fmtStr = lcCls.getMethod("formatString", int.class, Object[].class);
+            Constructor<?> ctor = cellCls.getConstructor(Context.class, int.class, CharSequence.class, CharSequence.class, rpCls);
+
+            int icPay = rDraw.getField("msg_payment_card").getInt(null);
+            int icReact = rDraw.getField("menu_feature_reactions").getInt(null);
+            int icPsa = rDraw.getField("msg_psa").getInt(null);
+
+            String t1 = (String) getStr.invoke(null, rStr.getField("MakeDonation").getInt(null));
+            String d1 = (String) fmtStr.invoke(null, rStr.getField("DonateAppInfo").getInt(null), new Object[]{isCustom ? "$50" : "$5"});
+
+            String t2 = (String) getStr.invoke(null, rStr.getField(isCustom ? "SupporterCustomBadgeChoose" : "ReceiveBadge").getInt(null));
+            String d2 = (String) getStr.invoke(null, rStr.getField(isCustom ? "SupporterCustomBadgeChooseInstantInfo" : "ReceiveBadgeInstantInfo").getInt(null));
+
+            String t3 = (String) getStr.invoke(null, rStr.getField("DonationIssues").getInt(null));
+            String d3 = (String) getStr.invoke(null, rStr.getField("DonationIssuesInfo").getInt(null));
+
+            Object[] rows = new Object[]{
+                    ctor.newInstance(ctx, icPay, t1, d1, resourcesProvider),
+                    ctor.newInstance(ctx, icReact, t2, d2, resourcesProvider),
+                    ctor.newInstance(ctx, icPsa, t3, d3, resourcesProvider),
+            };
+            for (Object r : rows) {
+                if (r instanceof View) {
+                    target.addView((View) r, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ));
+                }
+            }
+            return target.getChildCount() > 0;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static CharSequence buildBadgeHintSpannable(
             final View hostView,
             int account,
@@ -173,11 +280,9 @@ public final class YiwayDualBadgeView {
                 sb.append(etgNumText);
             }
         }
-
         if (hasEtg && hasCherry) {
             sb.append("  •  ");
         }
-
         if (hasCherry) {
             if (cherryDocId != 0L) {
                 Drawable d = makeAnimatedEmoji(account, cherryDocId);
@@ -202,9 +307,7 @@ public final class YiwayDualBadgeView {
             Class<?> aedCls = Class.forName("org.telegram.ui.Components.AnimatedEmojiDrawable");
             Method makeM = aedCls.getMethod("make", int.class, int.class, long.class);
             Object d = makeM.invoke(null, account, 0, docId);
-            if (d instanceof Drawable) {
-                return (Drawable) d;
-            }
+            if (d instanceof Drawable) return (Drawable) d;
         } catch (Throwable ignored) {
         }
         return null;
@@ -213,8 +316,7 @@ public final class YiwayDualBadgeView {
     private static void attachViewQuiet(Drawable d, View v) {
         if (d == null || v == null) return;
         try {
-            Method addV = d.getClass().getMethod("addView", View.class);
-            addV.invoke(d, v);
+            d.getClass().getMethod("addView", View.class).invoke(d, v);
         } catch (Throwable ignored) {
         }
     }
@@ -239,146 +341,109 @@ public final class YiwayDualBadgeView {
         public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, Paint paint) {
             if (drawable == null) return;
             canvas.save();
-            int midY = (top + bottom) / 2;
-            int dy = midY - sizePx / 2;
+            int dy = (top + bottom) / 2 - sizePx / 2;
             canvas.translate(x, dy);
             drawable.setBounds(0, 0, sizePx, sizePx);
             boolean canOverride = false;
             try {
-                Method mCo = drawable.getClass().getMethod("canOverrideColor");
-                canOverride = Boolean.TRUE.equals(mCo.invoke(drawable));
+                canOverride = Boolean.TRUE.equals(drawable.getClass().getMethod("canOverrideColor").invoke(drawable));
             } catch (Throwable ignored) {
             }
-            if (canOverride) {
-                drawable.setColorFilter(filter);
-            }
+            if (canOverride) drawable.setColorFilter(filter);
             drawable.draw(canvas);
-            if (canOverride) {
-                drawable.setColorFilter(null);
-            }
+            if (canOverride) drawable.setColorFilter(null);
             canvas.restore();
         }
     }
 
-    private static View tryCreateStarParticles(Context ctx, int tintColor) {
-        try {
-            Class<?> spCls = Class.forName("org.telegram.ui.Components.Premium.StarParticlesView");
-            Constructor<?> ctor = spCls.getConstructor(Context.class, int.class);
-            View sp = (View) ctor.newInstance(ctx, 28);
-            sp.setBackgroundColor(Color.TRANSPARENT);
-            Field fDr = spCls.getDeclaredField("drawable");
-            fDr.setAccessible(true);
-            Object dr = fDr.get(sp);
-            if (dr != null) {
-                setBoolField(dr, "useGradient", false);
-                setBoolField(dr, "useBlur", false);
-                setBoolField(dr, "forceMaxAlpha", true);
-                setBoolField(dr, "checkBounds", true);
-                setIntField(dr, "colorKey", -1);
-                // Override paint color directly so particles match Epic Blue (#56C2FF)!
-                try {
-                    Field fColor = dr.getClass().getField("overrideColor");
-                    fColor.setInt(dr, tintColor);
-                } catch (Throwable ignored) {
-                }
-                try {
-                    Field fPaint = dr.getClass().getField("paint");
-                    Object p = fPaint.get(dr);
-                    if (p instanceof Paint) {
-                        ((Paint) p).setColor(tintColor);
-                    }
-                } catch (Throwable ignored) {
-                }
-                Method initM = dr.getClass().getMethod("init");
-                initM.invoke(dr);
-                // Re-apply color after init() in case init resets it
-                try {
-                    Field fColor = dr.getClass().getField("color");
-                    fColor.setInt(dr, tintColor);
-                } catch (Throwable ignored) {
-                }
-                try {
-                    Field fPaint = dr.getClass().getField("paint");
-                    Object p = fPaint.get(dr);
-                    if (p instanceof Paint) {
-                        ((Paint) p).setColorFilter(new PorterDuffColorFilter(tintColor, PorterDuff.Mode.SRC_IN));
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-            return sp;
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private static void setBoolField(Object obj, String name, boolean val) {
-        try {
-            Field f = obj.getClass().getField(name);
-            f.setBoolean(obj, val);
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private static void setIntField(Object obj, String name, int val) {
-        try {
-            Field f = obj.getClass().getField(name);
-            f.setInt(obj, val);
-        } catch (Throwable ignored) {
-        }
-    }
-
     /**
-     * Clean interactive 3D perspective badge canvas (zero rectangular background artifacts!).
+     * Extruded 3D perspective badge view with:
+     * - Rotating MD3 scalloped halo backdrop
+     * - Stacked 3D depth slices for real embossed thickness
+     * - Smooth orbital auto-spin & touch fling-with-inertia rotation
+     * - Crisp twinkling 4-point star sparkles (only when showSparkles == true)
+     * - ZERO rectangular background box in dark theme!
      */
     private static final class Badge3DCanvas extends View {
         private final int account;
         private final long docId;
         private final int accentColor;
+        private final int depthColor;
         private final int glowColor;
         private final int glowAlpha;
         private final int iconPx;
+        private final boolean showSparkles;
+        private final boolean showScallop;
 
         private Drawable emojiDrawable;
-        private final PorterDuffColorFilter colorFilter;
+        private final PorterDuffColorFilter mainFilter;
+        private final PorterDuffColorFilter depthFilter;
         private final Camera camera = new Camera();
         private final Matrix matrix = new Matrix();
         private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint scallopPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sparklePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path scallopPath = new Path();
+        private final Path starPath = new Path();
+
+        // Sparkle seeds (angle, radius factor, size dp, phase)
+        private final float[][] sparkles = new float[][]{
+                {0.35f, 0.86f, 6.2f, 0.0f},
+                {1.45f, 0.92f, 4.4f, 1.3f},
+                {2.25f, 0.84f, 5.8f, 2.1f},
+                {3.05f, 0.94f, 4.8f, 3.0f},
+                {3.92f, 0.82f, 6.8f, 4.2f},
+                {4.85f, 0.91f, 4.6f, 5.0f},
+                {5.55f, 0.85f, 5.5f, 0.8f},
+        };
 
         private float rotY = 0f;
         private float rotX = 0f;
+        private float velY = 0f;
         private float idlePhase = 0f;
-        private float downX = 0f;
-        private float downY = 0f;
+        private float lastX = 0f;
+        private float lastY = 0f;
+        private long lastMoveMs = 0L;
         private boolean dragging = false;
 
-        private ValueAnimator idleAnim;
-        private ValueAnimator springAnim;
+        private ValueAnimator loopAnim;
 
-        Badge3DCanvas(Context ctx, int account, long docId, int accentColor, int glowColor, float iconDp, int glowAlpha) {
+        Badge3DCanvas(Context ctx, int account, long docId, int accentColor, int glowColor, float iconDp, int glowAlpha, boolean showSparkles, boolean showScallop) {
             super(ctx);
             this.account = account;
             this.docId = docId;
             this.accentColor = accentColor;
+            this.depthColor = darkenColor(accentColor, 0.56f);
             this.glowColor = glowColor;
             this.glowAlpha = glowAlpha;
             this.iconPx = YiwayDexBridge.dp(iconDp);
-            this.colorFilter = new PorterDuffColorFilter(accentColor, PorterDuff.Mode.SRC_IN);
+            this.showSparkles = showSparkles;
+            this.showScallop = showScallop;
+            this.mainFilter = new PorterDuffColorFilter(accentColor, PorterDuff.Mode.SRC_IN);
+            this.depthFilter = new PorterDuffColorFilter(depthColor, PorterDuff.Mode.SRC_IN);
+            this.scallopPaint.setStyle(Paint.Style.FILL);
+            this.sparklePaint.setStyle(Paint.Style.FILL);
             setBackgroundColor(Color.TRANSPARENT);
             setWillNotDraw(false);
             setClickable(true);
             initDrawable();
         }
 
+        private static int darkenColor(int color, float factor) {
+            return Color.argb(
+                    Color.alpha(color),
+                    Math.round(Color.red(color) * factor),
+                    Math.round(Color.green(color) * factor),
+                    Math.round(Color.blue(color) * factor)
+            );
+        }
+
         private void initDrawable() {
             if (docId == 0L) return;
             try {
                 Class<?> aedCls = Class.forName("org.telegram.ui.Components.AnimatedEmojiDrawable");
-                Method makeM = aedCls.getMethod("make", int.class, int.class, long.class);
-                Object d = makeM.invoke(null, account, 24, docId);
-                if (d instanceof Drawable) {
-                    this.emojiDrawable = (Drawable) d;
-                }
+                Object d = aedCls.getMethod("make", int.class, int.class, long.class).invoke(null, account, 24, docId);
+                if (d instanceof Drawable) this.emojiDrawable = (Drawable) d;
             } catch (Throwable ignored) {
             }
         }
@@ -387,88 +452,124 @@ public final class YiwayDualBadgeView {
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             attachViewQuiet(emojiDrawable, this);
-            startIdleAnim();
+            startLoop();
         }
 
         @Override
         protected void onDetachedFromWindow() {
-            stopIdleAnim();
-            if (springAnim != null) {
-                springAnim.cancel();
-                springAnim = null;
+            if (loopAnim != null) {
+                loopAnim.cancel();
+                loopAnim = null;
             }
             if (emojiDrawable != null) {
                 try {
-                    Method remV = emojiDrawable.getClass().getMethod("removeView", View.class);
-                    remV.invoke(emojiDrawable, this);
+                    emojiDrawable.getClass().getMethod("removeView", View.class).invoke(emojiDrawable, this);
                 } catch (Throwable ignored) {
                 }
             }
             super.onDetachedFromWindow();
         }
 
-        private void startIdleAnim() {
-            if (idleAnim != null) return;
-            idleAnim = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2.0));
-            idleAnim.setDuration(4200L);
-            idleAnim.setRepeatCount(ValueAnimator.INFINITE);
-            idleAnim.setInterpolator(new LinearInterpolator());
-            idleAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        private void startLoop() {
+            if (loopAnim != null) return;
+            loopAnim = ValueAnimator.ofFloat(0f, 1f);
+            loopAnim.setDuration(1000L);
+            loopAnim.setRepeatCount(ValueAnimator.INFINITE);
+            loopAnim.setInterpolator(new LinearInterpolator());
+            final long[] prevMs = new long[]{System.currentTimeMillis()};
+            loopAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
                 public void onAnimationUpdate(ValueAnimator a) {
-                    if (dragging) return;
-                    idlePhase = (Float) a.getAnimatedValue();
+                    long now = System.currentTimeMillis();
+                    float dt = Math.min(0.05f, Math.max(0.004f, (now - prevMs[0]) / 1000f));
+                    prevMs[0] = now;
+                    idlePhase += dt * 1.35f;
+                    if (!dragging) {
+                        if (Math.abs(velY) > 1.5f) {
+                            rotY += velY * dt;
+                            velY *= (float) Math.pow(0.18f, dt);
+                        } else {
+                            // Gently return tilt X/Y to 0 while figure-8 sway runs
+                            rotX *= (float) Math.pow(0.08f, dt);
+                            rotY = rotY % 360f;
+                            if (rotY > 180f) rotY -= 360f;
+                            if (rotY < -180f) rotY += 360f;
+                            rotY *= (float) Math.pow(0.12f, dt);
+                        }
+                    }
                     invalidate();
                 }
             });
-            idleAnim.start();
-        }
-
-        private void stopIdleAnim() {
-            if (idleAnim != null) {
-                idleAnim.cancel();
-                idleAnim = null;
-            }
+            loopAnim.start();
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
             int action = event.getActionMasked();
+            long now = System.currentTimeMillis();
             if (action == MotionEvent.ACTION_DOWN) {
                 dragging = true;
-                downX = event.getX();
-                downY = event.getY();
-                if (springAnim != null) springAnim.cancel();
+                velY = 0f;
+                lastX = event.getX();
+                lastY = event.getY();
+                lastMoveMs = now;
                 return true;
             } else if (action == MotionEvent.ACTION_MOVE) {
-                float dx = event.getX() - downX;
-                float dy = event.getY() - downY;
-                rotY = Math.max(-45f, Math.min(45f, dx * 0.38f));
-                rotX = Math.max(-35f, Math.min(35f, -dy * 0.32f));
+                float dx = event.getX() - lastX;
+                float dy = event.getY() - lastY;
+                float dt = Math.max(0.008f, (now - lastMoveMs) / 1000f);
+                rotY += dx * 0.65f;
+                rotX = Math.max(-42f, Math.min(42f, rotX - dy * 0.45f));
+                velY = (dx * 0.65f) / dt;
+                lastX = event.getX();
+                lastY = event.getY();
+                lastMoveMs = now;
                 invalidate();
                 return true;
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 dragging = false;
-                final float startX = rotX;
-                final float startY = rotY;
-                final float targetSpin = (Math.abs(rotY) < 4f && Math.abs(rotX) < 4f) ? 360f : 0f;
-                springAnim = ValueAnimator.ofFloat(0f, 1f);
-                springAnim.setDuration(targetSpin > 0f ? 680L : 420L);
-                springAnim.setInterpolator(new DecelerateInterpolator(2.0f));
-                springAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                    @Override
-                    public void onAnimationUpdate(ValueAnimator a) {
-                        float t = (Float) a.getAnimatedValue();
-                        rotX = startX * (1f - t);
-                        rotY = (targetSpin > 0f) ? (targetSpin * t) : (startY * (1f - t));
-                        if (t >= 0.999f) rotY = 0f;
-                        invalidate();
-                    }
-                });
-                springAnim.start();
+                if (Math.abs(velY) < 25f) {
+                    velY = 420f; // Crisp tap-to-spin impulse!
+                } else {
+                    velY = Math.max(-720f, Math.min(720f, velY));
+                }
                 return true;
             }
             return super.onTouchEvent(event);
+        }
+
+        private void buildScallopPath(float r, int lobes, float amp, float phase) {
+            scallopPath.reset();
+            int steps = 72;
+            for (int i = 0; i <= steps; i++) {
+                float ang = (float) (i * Math.PI * 2.0 / steps);
+                float rad = r + (float) Math.sin(ang * lobes + phase) * amp;
+                float px = (float) Math.cos(ang) * rad;
+                float py = (float) Math.sin(ang) * rad;
+                if (i == 0) scallopPath.moveTo(px, py);
+                else scallopPath.lineTo(px, py);
+            }
+            scallopPath.close();
+        }
+
+        private void drawFourPointStar(Canvas c, float x, float y, float r, float alpha) {
+            if (alpha <= 0.02f) return;
+            sparklePaint.setColor(Color.argb(
+                    Math.min(255, Math.round(alpha * 255f)),
+                    Color.red(glowColor), Color.green(glowColor), Color.blue(glowColor)
+            ));
+            float inner = r * 0.28f;
+            starPath.reset();
+            starPath.moveTo(x, y - r);
+            starPath.lineTo(x + inner, y - inner);
+            starPath.lineTo(x + r, y);
+            starPath.lineTo(x + inner, y + inner);
+            starPath.lineTo(x, y + r);
+            starPath.lineTo(x - inner, y + inner);
+            starPath.lineTo(x - r, y);
+            starPath.lineTo(x - inner, y - inner);
+            starPath.close();
+            c.drawPath(starPath, sparklePaint);
         }
 
         @Override
@@ -476,49 +577,86 @@ public final class YiwayDualBadgeView {
             super.onDraw(canvas);
             float cx = getWidth() / 2f;
             float cy = getHeight() / 2f;
+            float rad = Math.min(cx, cy) * 0.94f;
 
-            // Soft circular aura only (ZERO square box / drawRect!)
-            float rad = Math.min(cx, cy) * 0.96f;
+            // 1. Soft circular aura (zero square box!)
             int gA = Color.argb(glowAlpha, Color.red(glowColor), Color.green(glowColor), Color.blue(glowColor));
             int gZ = Color.argb(0, Color.red(glowColor), Color.green(glowColor), Color.blue(glowColor));
             glowPaint.setShader(new RadialGradient(cx, cy, Math.max(1f, rad), gA, gZ, Shader.TileMode.CLAMP));
             canvas.drawCircle(cx, cy, rad, glowPaint);
 
-            float drawRotY = rotY + (dragging ? 0f : (float) Math.sin(idlePhase) * 14f);
-            float drawRotX = rotX + (dragging ? 0f : (float) Math.cos(idlePhase * 0.5) * 6f);
-            float bobY = dragging ? 0f : (float) Math.sin(idlePhase * 2.0) * YiwayDexBridge.dpf(3f);
+            // 2. Subtle rotating MD3 scalloped shape behind the badge
+            if (showScallop) {
+                canvas.save();
+                canvas.translate(cx, cy);
+                buildScallopPath(iconPx * 0.56f, 8, iconPx * 0.055f, idlePhase * 0.55f);
+                scallopPaint.setColor(Color.argb(38, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)));
+                canvas.drawPath(scallopPath, scallopPaint);
+                canvas.restore();
+            }
+
+            // 3. Crisp twinkling sparkles (ONLY when showSparkles == true!)
+            if (showSparkles) {
+                for (float[] sp : sparkles) {
+                    float tw = (float) ((Math.sin(idlePhase * 2.2f + sp[3]) + 1.0) * 0.5);
+                    float ang = sp[0] + (float) Math.sin(idlePhase * 0.4f + sp[3]) * 0.14f;
+                    float dist = rad * sp[1];
+                    float sx = cx + (float) Math.cos(ang) * dist;
+                    float sy = cy + (float) Math.sin(ang) * dist;
+                    drawFourPointStar(canvas, sx, sy, YiwayDexBridge.dpf(sp[2]) * (0.55f + 0.6f * tw), 0.28f + 0.72f * tw);
+                }
+            }
+
+            // 4. True multi-layer extruded 3D badge in perspective Camera space
+            float drawRotY = rotY + (dragging ? 0f : (float) Math.sin(idlePhase) * 20f);
+            float drawRotX = rotX + (dragging ? 0f : (float) Math.cos(idlePhase * 0.7f) * 10f);
+            float bobY = dragging ? 0f : (float) Math.sin(idlePhase * 1.6f) * YiwayDexBridge.dpf(3.2f);
 
             canvas.save();
             canvas.translate(cx, cy + bobY);
 
-            camera.save();
-            camera.setLocation(0f, 0f, -8f);
-            camera.rotateX(drawRotX);
-            camera.rotateY(drawRotY);
-            camera.getMatrix(matrix);
-            camera.restore();
-            canvas.concat(matrix);
-
             int half = iconPx / 2;
+            boolean canOverride = false;
             if (emojiDrawable != null) {
-                emojiDrawable.setBounds(-half, -half, half, half);
-                boolean canOverride = false;
                 try {
-                    Method mCo = emojiDrawable.getClass().getMethod("canOverrideColor");
-                    canOverride = Boolean.TRUE.equals(mCo.invoke(emojiDrawable));
+                    canOverride = Boolean.TRUE.equals(emojiDrawable.getClass().getMethod("canOverrideColor").invoke(emojiDrawable));
                 } catch (Throwable ignored) {
                 }
-                if (canOverride) {
-                    emojiDrawable.setColorFilter(colorFilter);
+            }
+
+            // Draw 6 stacked depth slices behind front face for genuine 3D thickness!
+            float sliceStep = YiwayDexBridge.dpf(1.6f);
+            for (int layer = 5; layer >= 0; layer--) {
+                canvas.save();
+                camera.save();
+                camera.setLocation(0f, 0f, -9f);
+                camera.rotateX(drawRotX);
+                camera.rotateY(drawRotY);
+                camera.translate(0f, 0f, layer * sliceStep);
+                camera.getMatrix(matrix);
+                camera.restore();
+                canvas.concat(matrix);
+
+                if (emojiDrawable != null) {
+                    emojiDrawable.setBounds(-half, -half, half, half);
+                    if (layer > 0) {
+                        emojiDrawable.setColorFilter(depthFilter);
+                        emojiDrawable.setAlpha(Math.max(90, 210 - layer * 22));
+                    } else {
+                        emojiDrawable.setAlpha(255);
+                        emojiDrawable.setColorFilter(canOverride ? mainFilter : null);
+                    }
+                    emojiDrawable.draw(canvas);
+                } else if (layer == 0) {
+                    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    p.setColor(accentColor);
+                    canvas.drawCircle(0, 0, half * 0.65f, p);
                 }
-                emojiDrawable.draw(canvas);
-                if (canOverride) {
-                    emojiDrawable.setColorFilter(null);
-                }
-            } else {
-                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-                p.setColor(accentColor);
-                canvas.drawCircle(0, 0, half * 0.65f, p);
+                canvas.restore();
+            }
+            if (emojiDrawable != null) {
+                emojiDrawable.setColorFilter(null);
+                emojiDrawable.setAlpha(255);
             }
             canvas.restore();
         }

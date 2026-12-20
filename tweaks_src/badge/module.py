@@ -409,25 +409,38 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     card.setGravity(Gravity.CENTER_HORIZONTAL)
     card.setPadding(_dp(18), _dp(18), _dp(18), _dp(20))
 
-    # Clean 3D Badge Header (NO square background; particles ONLY for Epic Blue!)
+    # Clean 3D Badge Header:
+    # - Standard ETG arrow alone: real OpenGL SupporterArrowView (NO sparkles!)
+    # - Custom $50 / Epic Blue Cherry: extruded 3D perspective + rotating MD3 scalloped halo + visible sparkles!
+    # - Classic burgundy Cherry: extruded 3D perspective + rotating MD3 scalloped halo, NO sparkles!
     badge_java = ctx.get_java_class("com.ylway.tweaks.YiwayDualBadgeView")
+    rp = None
+    try:
+        rp = frag.getResourceProvider()
+    except Exception:
+        pass
     if badge_java is not None:
         try:
             if is_side_by_side:
                 hdr = badge_java.createSideBySideHeader(
                     act, account, int(etg_meta["doc_id"]), int(ch_doc),
-                    int(etg_col), bool(is_epic), bool(is_ch_dev), bool(is_epic),
+                    int(etg_col), bool(etg_meta["is_custom"]), bool(is_epic), bool(is_ch_dev), bool(is_epic),
                 )
             elif etg_meta["has_etg"] and has_ch:
                 dual_doc = EMOJI_DUAL_EPIC if is_epic else EMOJI_DUAL_STD
                 hdr = badge_java.createCombined3DHeader(
                     act, account, int(dual_doc), int(etg_col), bool(is_epic), bool(is_epic),
                 )
+            elif etg_meta["has_etg"] and not etg_meta["is_custom"]:
+                num_str = f"#{etg_meta['num']}" if etg_meta["num"] is not None else ""
+                hdr = badge_java.createNative3DArrowHeader(act, rp, num_str, int(etg_col))
             elif etg_meta["has_etg"]:
+                # Custom $50 ETG-only badge: extruded 3D + sparkles!
                 hdr = badge_java.createCombined3DHeader(
-                    act, account, int(etg_meta["doc_id"]), int(etg_col), False, bool(etg_meta["is_custom"]),
+                    act, account, int(etg_meta["doc_id"]), int(etg_col), False, True,
                 )
             else:
+                # Cherry-only: sparkles ONLY for Epic Blue!
                 hdr = badge_java.createCombined3DHeader(
                     act, account, int(ch_doc), int(cherry_col), bool(is_epic), bool(is_epic),
                 )
@@ -504,32 +517,46 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
         lp_cap.topMargin = _dp(10)
         card.addView(cap_tv, lp_cap)
 
-    # Inline expandable info panel right UNDER the caption (NO second popup!)
+    # Inline expandable panel with REAL native exteraGram perks & "How to get" icons!
     is_custom_or_side = bool(is_side_by_side or etg_meta["is_custom"])
-    if is_custom_or_side:
-        info_body = ctx.tr("cb_howto_body") if has_ch else ctx.tr("cb_howto_custom_only")
-        sec_label_closed = ctx.tr("cb_how_to_get")
-    else:
-        tier_name = "Epic" if is_epic else ("Dev" if is_ch_dev else "Classic")
-        info_body = ctx.tr(
-            "cb_perks_body",
-            etg_num=etg_meta["num"] if etg_meta["num"] is not None else "?",
-            cherry_tier=tier_name,
-            cherry_num=ch_info["num"] if (has_ch and ch_info.get("num") is not None) else "?",
-        )
-        sec_label_closed = ctx.tr("cb_perks_btn")
+    sec_label_closed = ctx.tr("cb_how_to_get") if is_custom_or_side else ctx.tr("cb_perks_btn")
 
-    info_box = TextView(act)
-    info_box.setText(info_body)
-    info_box.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.0)
-    info_box.setTextColor(text_secondary())
-    info_box.setGravity(Gravity.START)
-    info_box.setPadding(_dp(15), _dp(11), _dp(15), _dp(11))
+    info_box = LinearLayout(act)
+    info_box.setOrientation(LinearLayout.VERTICAL)
+    info_box.setPadding(_dp(8), _dp(8), _dp(8), _dp(8))
     ib_bg = GradientDrawable()
-    ib_bg.setCornerRadius(_dpf(16))
+    ib_bg.setCornerRadius(_dpf(18))
     ib_bg.setColor(surface_color())
     info_box.setBackground(ib_bg)
     info_box.setVisibility(View.GONE)
+
+    populated = False
+    if badge_java is not None:
+        try:
+            if is_custom_or_side:
+                populated = bool(badge_java.populateNativeHowToGet(info_box, act, rp, bool(etg_meta["is_custom"])))
+            else:
+                populated = bool(badge_java.populateNativePerks(info_box, act, rp))
+        except Exception as e:
+            log(f"[ylwayTweaks:badge] native perks warn: {e}")
+    if not populated:
+        if is_custom_or_side:
+            info_body = ctx.tr("cb_howto_body") if has_ch else ctx.tr("cb_howto_custom_only")
+        else:
+            tier_name = "Epic" if is_epic else ("Dev" if is_ch_dev else "Classic")
+            info_body = ctx.tr(
+                "cb_perks_body",
+                etg_num=etg_meta["num"] if etg_meta["num"] is not None else "?",
+                cherry_tier=tier_name,
+                cherry_num=ch_info["num"] if (has_ch and ch_info.get("num") is not None) else "?",
+            )
+        fb = TextView(act)
+        fb.setText(info_body)
+        fb.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.0)
+        fb.setTextColor(text_secondary())
+        fb.setPadding(_dp(10), _dp(6), _dp(10), _dp(6))
+        info_box.addView(fb)
+
     lp_ib = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
     lp_ib.topMargin = _dp(12)
     card.addView(info_box, lp_ib)
@@ -601,8 +628,8 @@ class _SupporterAlertHook(MethodHook):
             uid = _get_peer_id(tl_obj)
             ch_info = _cherry_map.get(uid)
             etg_meta = _get_orig_etg_meta(uid)
-            # Show custom sheet for ALL Cherry users AND all custom $50 ETG badges!
-            if ch_info is None and not etg_meta["is_custom"]:
+            # Show custom sheet for ALL Cherry users AND all ETG supporters (arrow/custom)!
+            if ch_info is None and not etg_meta["has_etg"]:
                 return
             param.setResult(None)
             run_on_ui_thread(lambda: _show_badge_sheet(self.ctx, frag, tl_obj, etg_meta, ch_info))

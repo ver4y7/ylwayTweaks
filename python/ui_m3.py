@@ -274,8 +274,9 @@ def present_clean_sheet(plugin, act, card_view, bg_col: int, on_dismiss=None):
     outer.setOrientation(LinearLayout.VERTICAL)
     outer.setGravity(Gravity.CENTER_HORIZONTAL)
     outer.setBackgroundColor(Color.TRANSPARENT)
-    outer.setClipChildren(false_val := False)
-    outer.setClipToPadding(false_val)
+    outer.setPadding(0, _dp(26), 0, 0)
+    outer.setClipChildren(False)
+    outer.setClipToPadding(False)
 
     # Semi-transparent drag pill floating ABOVE the rounded sheet card
     handle = View(act)
@@ -705,13 +706,20 @@ class M3SheetBuilder:
                         on_change(val)
                 self.refresh_live()
                 BulletinHelper.show_success(tr("saved"), get_last_fragment())
-                d.dismiss()
+                if d is not None:
+                    d.dismiss()
 
-            b = AlertDialogBuilder(self.act)
-            b.set_title(title)
-            b.set_view(wrap)
-            b.set_positive_button(tr("ok"), _save)
-            b.set_negative_button(tr("cancel"), lambda d, _w: d.dismiss())
+            from org.telegram.ui.ActionBar import AlertDialog as TgAlertDialog
+
+            class _Pos(dynamic_proxy(TgAlertDialog.OnButtonClickListener)):
+                def onClick(inner_self, d, w):
+                    _save(d, w)
+
+            b = TgAlertDialog.Builder(self.act)
+            b.setTitle(title)
+            b.setView(wrap)
+            b.setPositiveButton(tr("ok"), _keep(_Pos()))
+            b.setNegativeButton(tr("cancel"), None)
             b.show()
 
         return self.add_action(title, "", on_click=_open, live_sub_fn=_fmt_sub)
