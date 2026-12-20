@@ -196,8 +196,8 @@ public final class YiwayDualBadgeView {
                         }
                     }
             );
-            Method addTo = spCls.getMethod("addTo", Activity.class, cbCls, rpCls, View.OnClickListener.class, View.OnClickListener.class, View.OnClickListener.class);
-            addTo.invoke(null, act, cb, resourcesProvider, null, null, null);
+            Method addTo = spCls.getMethod("addTo", Context.class, cbCls, rpCls, Runnable.class, Runnable.class, Runnable.class);
+            addTo.invoke(null, (Context) act, cb, resourcesProvider, null, null, null);
             return target.getChildCount() > 0;
         } catch (Throwable t) {
             android.util.Log.w("YiwayDualBadgeView", "populateNativePerks failed: " + t);
@@ -296,7 +296,7 @@ public final class YiwayDualBadgeView {
             String d2 = sChooseInfo != 0 ? String.valueOf(getStr.invoke(null, sChooseInfo)) : "";
 
             String t3 = sIssues != 0 ? String.valueOf(getStr.invoke(null, sIssues)) : "Issues with Donation";
-            String d3 = sIssuesInfo != 0 ? String.valueOf(getStr.invoke(null, sIssuesInfo)) : "";
+            String d3 = (sIssuesInfo != 0 ? String.valueOf(getStr.invoke(null, sIssuesInfo)) : "").replace("**", "");
 
             Object[] rows = new Object[]{
                     ctor.newInstance(ctx, icPay, t1, d1, resourcesProvider),

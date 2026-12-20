@@ -662,14 +662,6 @@ class _BadgeBulletinHook(MethodHook):
             args = param.args
             if len(args) < 2 or args[1] is None:
                 return
-            txt = str(args[1]).lower()
-            markers = (
-                "поддержал разработку", "поддержала разработку", "уникальный значок",
-                "supported extera", "supported the development", "unique badge",
-                "разработчик extera", "developer of extera",
-            )
-            if not any(m in txt for m in markers):
-                return
             from client_utils import get_last_fragment
             frag = get_last_fragment()
             if frag is None:
@@ -689,6 +681,27 @@ class _BadgeBulletinHook(MethodHook):
             ch_info = _cherry_map.get(uid)
             etg_meta = _get_orig_etg_meta(uid)
             if ch_info is None and not etg_meta["has_etg"]:
+                return
+            txt = str(args[1]).lower()
+            markers = (
+                "поддержал разработку", "поддержала разработку", "уникальный значок",
+                "supported extera", "supported the development", "unique badge",
+                "разработчик extera", "developer of extera",
+            )
+            matched = any(m in txt for m in markers)
+            # Also match custom $50 badge bulletins whose text is the user's custom caption!
+            if not matched and len(args) >= 3 and args[2] is not None:
+                btn_txt = str(args[2]).lower()
+                if any(b in btn_txt for b in ("подробн", "open", "details", "узнать")):
+                    matched = True
+            if not matched and etg_meta.get("doc_id"):
+                try:
+                    doc_id = int(args[0].id) if args[0] is not None else 0
+                    if doc_id in (etg_meta["doc_id"], EMOJI_DUAL_STD, EMOJI_DUAL_EPIC, EMOJI_CHERRY_STD, EMOJI_CHERRY_EPIC, EMOJI_CHERRY_DEV):
+                        matched = True
+                except Exception:
+                    pass
+            if not matched:
                 return
             import time as _t
             _suppress_bulletin_ts[0] = _t.time()
