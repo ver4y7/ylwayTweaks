@@ -199,9 +199,48 @@ public final class YiwayDualBadgeView {
             Method addTo = spCls.getMethod("addTo", Activity.class, cbCls, rpCls, View.OnClickListener.class, View.OnClickListener.class, View.OnClickListener.class);
             addTo.invoke(null, act, cb, resourcesProvider, null, null, null);
             return target.getChildCount() > 0;
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            android.util.Log.w("YiwayDualBadgeView", "populateNativePerks failed: " + t);
             return false;
         }
+    }
+
+    private static int resolveResId(Context ctx, Class<?> rCls, String type, String name) {
+        if (rCls != null) {
+            try {
+                return rCls.getField(name).getInt(null);
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            return ctx.getResources().getIdentifier(name, type, ctx.getPackageName());
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private static String safeFormatAmount(Context ctx, Method getStr, Method fmtStr, int resId, String amount) {
+        if (resId == 0) return "";
+        try {
+            if (fmtStr != null) {
+                Object out = fmtStr.invoke(null, resId, new Object[]{amount});
+                if (out != null) return out.toString();
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            String raw = ctx.getString(resId);
+            if (raw != null) return String.format(raw, amount);
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (getStr != null) {
+                Object out = getStr.invoke(null, resId);
+                if (out != null) return out.toString().replace("%s", amount).replace("%1$s", amount);
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
     }
 
     /**
@@ -212,25 +251,52 @@ public final class YiwayDualBadgeView {
         try {
             Class<?> cellCls = Class.forName("com.exteragram.messenger.components.supporter.SupporterFeatureCell");
             Class<?> rpCls = Class.forName("org.telegram.ui.ActionBar.Theme$ResourcesProvider");
-            Class<?> rDraw = Class.forName("org.telegram.messenger.R$drawable");
-            Class<?> rStr = Class.forName("org.telegram.messenger.R$string");
+            Class<?> rDraw = null;
+            Class<?> rStr = null;
+            try { rDraw = Class.forName("org.telegram.messenger.R$drawable"); } catch (Throwable ignored) {}
+            try { rStr = Class.forName("org.telegram.messenger.R$string"); } catch (Throwable ignored) {}
             Class<?> lcCls = Class.forName("org.telegram.messenger.LocaleController");
             Method getStr = lcCls.getMethod("getString", int.class);
-            Method fmtStr = lcCls.getMethod("formatString", int.class, Object[].class);
-            Constructor<?> ctor = cellCls.getConstructor(Context.class, int.class, CharSequence.class, CharSequence.class, rpCls);
+            Method fmtStr = null;
+            try {
+                fmtStr = lcCls.getMethod("formatString", int.class, Object[].class);
+            } catch (Throwable ignored) {
+            }
+            Constructor<?> ctor = null;
+            try {
+                ctor = cellCls.getConstructor(Context.class, int.class, CharSequence.class, CharSequence.class, rpCls);
+            } catch (Throwable ignored) {
+                for (Constructor<?> c : cellCls.getConstructors()) {
+                    if (c.getParameterTypes().length == 5) {
+                        ctor = c;
+                        break;
+                    }
+                }
+            }
+            if (ctor == null) {
+                android.util.Log.w("YiwayDualBadgeView", "SupporterFeatureCell 5-arg ctor not found");
+                return false;
+            }
 
-            int icPay = rDraw.getField("msg_payment_card").getInt(null);
-            int icReact = rDraw.getField("menu_feature_reactions").getInt(null);
-            int icPsa = rDraw.getField("msg_psa").getInt(null);
+            int icPay = resolveResId(ctx, rDraw, "drawable", "msg_payment_card");
+            int icReact = resolveResId(ctx, rDraw, "drawable", "menu_feature_reactions");
+            int icPsa = resolveResId(ctx, rDraw, "drawable", "msg_psa");
 
-            String t1 = (String) getStr.invoke(null, rStr.getField("MakeDonation").getInt(null));
-            String d1 = (String) fmtStr.invoke(null, rStr.getField("DonateAppInfo").getInt(null), new Object[]{isCustom ? "$50" : "$5"});
+            int sMake = resolveResId(ctx, rStr, "string", "MakeDonation");
+            int sDonateInfo = resolveResId(ctx, rStr, "string", "DonateAppInfo");
+            int sChoose = resolveResId(ctx, rStr, "string", isCustom ? "SupporterCustomBadgeChoose" : "ReceiveBadge");
+            int sChooseInfo = resolveResId(ctx, rStr, "string", isCustom ? "SupporterCustomBadgeChooseInstantInfo" : "ReceiveBadgeInstantInfo");
+            int sIssues = resolveResId(ctx, rStr, "string", "DonationIssues");
+            int sIssuesInfo = resolveResId(ctx, rStr, "string", "DonationIssuesInfo");
 
-            String t2 = (String) getStr.invoke(null, rStr.getField(isCustom ? "SupporterCustomBadgeChoose" : "ReceiveBadge").getInt(null));
-            String d2 = (String) getStr.invoke(null, rStr.getField(isCustom ? "SupporterCustomBadgeChooseInstantInfo" : "ReceiveBadgeInstantInfo").getInt(null));
+            String t1 = sMake != 0 ? String.valueOf(getStr.invoke(null, sMake)) : "Make a Donation";
+            String d1 = safeFormatAmount(ctx, getStr, fmtStr, sDonateInfo, isCustom ? "$50" : "$5");
 
-            String t3 = (String) getStr.invoke(null, rStr.getField("DonationIssues").getInt(null));
-            String d3 = (String) getStr.invoke(null, rStr.getField("DonationIssuesInfo").getInt(null));
+            String t2 = sChoose != 0 ? String.valueOf(getStr.invoke(null, sChoose)) : (isCustom ? "Choose Custom Badge" : "Receive Badge");
+            String d2 = sChooseInfo != 0 ? String.valueOf(getStr.invoke(null, sChooseInfo)) : "";
+
+            String t3 = sIssues != 0 ? String.valueOf(getStr.invoke(null, sIssues)) : "Issues with Donation";
+            String d3 = sIssuesInfo != 0 ? String.valueOf(getStr.invoke(null, sIssuesInfo)) : "";
 
             Object[] rows = new Object[]{
                     ctor.newInstance(ctx, icPay, t1, d1, resourcesProvider),
@@ -245,7 +311,8 @@ public final class YiwayDualBadgeView {
                 }
             }
             return target.getChildCount() > 0;
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            android.util.Log.w("YiwayDualBadgeView", "populateNativeHowToGet failed: " + t);
             return false;
         }
     }
@@ -585,17 +652,7 @@ public final class YiwayDualBadgeView {
             glowPaint.setShader(new RadialGradient(cx, cy, Math.max(1f, rad), gA, gZ, Shader.TileMode.CLAMP));
             canvas.drawCircle(cx, cy, rad, glowPaint);
 
-            // 2. Subtle rotating MD3 scalloped shape behind the badge
-            if (showScallop) {
-                canvas.save();
-                canvas.translate(cx, cy);
-                buildScallopPath(iconPx * 0.56f, 8, iconPx * 0.055f, idlePhase * 0.55f);
-                scallopPaint.setColor(Color.argb(38, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)));
-                canvas.drawPath(scallopPath, scallopPaint);
-                canvas.restore();
-            }
-
-            // 3. Crisp twinkling sparkles (ONLY when showSparkles == true!)
+            // 2. Crisp twinkling sparkles (ONLY when showSparkles == true!)
             if (showSparkles) {
                 for (float[] sp : sparkles) {
                     float tw = (float) ((Math.sin(idlePhase * 2.2f + sp[3]) + 1.0) * 0.5);
@@ -607,13 +664,30 @@ public final class YiwayDualBadgeView {
                 }
             }
 
-            // 4. True multi-layer extruded 3D badge in perspective Camera space
+            // 3. True multi-layer extruded 3D badge in perspective Camera space
             float drawRotY = rotY + (dragging ? 0f : (float) Math.sin(idlePhase) * 20f);
             float drawRotX = rotX + (dragging ? 0f : (float) Math.cos(idlePhase * 0.7f) * 10f);
             float bobY = dragging ? 0f : (float) Math.sin(idlePhase * 1.6f) * YiwayDexBridge.dpf(3.2f);
 
             canvas.save();
             canvas.translate(cx, cy + bobY);
+
+            // MD3 scalloped medallion halo ATTACHED to the badge's exact 3D tilt, rotation & bob!
+            if (showScallop) {
+                canvas.save();
+                camera.save();
+                camera.setLocation(0f, 0f, -9f);
+                camera.rotateX(drawRotX);
+                camera.rotateY(drawRotY);
+                camera.translate(0f, 0f, YiwayDexBridge.dpf(10.5f));
+                camera.getMatrix(matrix);
+                camera.restore();
+                canvas.concat(matrix);
+                buildScallopPath(iconPx * 0.58f, 8, iconPx * 0.055f, idlePhase * 0.55f);
+                scallopPaint.setColor(Color.argb(46, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)));
+                canvas.drawPath(scallopPath, scallopPaint);
+                canvas.restore();
+            }
 
             int half = iconPx / 2;
             boolean canOverride = false;

@@ -289,7 +289,8 @@ def _inject_badges(ctx):
             else:
                 ch_emoji = EMOJI_CHERRY_DEV if tier == 3 else (EMOJI_CHERRY_EPIC if tier == 2 else EMOJI_CHERRY_STD)
                 if br is not None:
-                    new_bi = br.createBadgeInfo(dto_c, bi_c, int(ch_emoji), None, ps_sup, False, 0, False)
+                    # Pass empty string (not null) so chat list cells render Cherry-only badges reliably!
+                    new_bi = br.createBadgeInfo(dto_c, bi_c, int(ch_emoji), "", ps_sup, False, 0, False)
                     if new_bi is not None:
                         cmap.put(j_uid, new_bi)
                         only_n += 1
@@ -637,6 +638,65 @@ class _SupporterAlertHook(MethodHook):
             pass
 
 
+_suppress_bulletin_ts = [0.0]
+
+
+class _BulletinSuppressHook(MethodHook):
+    def before_hooked_method(self, param):
+        import time as _t
+        if _suppress_bulletin_ts[0] > 0.0 and (_t.time() - _suppress_bulletin_ts[0]) < 0.8:
+            _suppress_bulletin_ts[0] = 0.0
+            param.setResult(None)
+
+
+class _BadgeBulletinHook(MethodHook):
+    """Intercepts exteraGram's badge bulletin for custom/dual badges so tapping opens our 3D sheet directly."""
+
+    def __init__(self, ctx):
+        self.ctx = ctx
+
+    def after_hooked_method(self, param):
+        if not self.ctx.config.get_bool(ENABLED_KEY, True) or not self.ctx.config.get_bool("badge_3d_sheet", True):
+            return
+        try:
+            args = param.args
+            if len(args) < 2 or args[1] is None:
+                return
+            txt = str(args[1]).lower()
+            markers = (
+                "поддержал разработку", "поддержала разработку", "уникальный значок",
+                "supported extera", "supported the development", "unique badge",
+                "разработчик extera", "developer of extera",
+            )
+            if not any(m in txt for m in markers):
+                return
+            from client_utils import get_last_fragment
+            frag = get_last_fragment()
+            if frag is None:
+                return
+            tl_obj = None
+            uid = 0
+            try:
+                f_uid = frag.getClass().getDeclaredField("userId")
+                f_uid.setAccessible(True)
+                uid = int(f_uid.getLong(frag))
+                if uid > 0:
+                    tl_obj = MessagesController.getInstance(frag.getCurrentAccount()).getUser(JLong.valueOf(uid))
+            except Exception:
+                pass
+            if tl_obj is None or uid <= 0:
+                return
+            ch_info = _cherry_map.get(uid)
+            etg_meta = _get_orig_etg_meta(uid)
+            if ch_info is None and not etg_meta["has_etg"]:
+                return
+            import time as _t
+            _suppress_bulletin_ts[0] = _t.time()
+            run_on_ui_thread(lambda: _show_badge_sheet(self.ctx, frag, tl_obj, etg_meta, ch_info))
+        except Exception as e:
+            log(f"[ylwayTweaks:badge] bulletin intercept warn: {e}")
+
+
 class _BadgeHintHasNumberHook(MethodHook):
     def __init__(self, ctx):
         self.ctx = ctx
@@ -718,6 +778,17 @@ def _install_hooks(ctx):
                 _hooks.extend(r if isinstance(r, (list, tuple, set)) else [r])
     except Exception as e:
         log(f"[ylwayTweaks:badge] hook SupporterBadgeHint warn: {e}")
+    try:
+        bf = JClass.forName("org.telegram.ui.Components.BulletinFactory")
+        r = ctx.plugin.hook_all_methods(bf, "createEmojiBulletin", _BadgeBulletinHook(ctx))
+        if r:
+            _hooks.extend(r if isinstance(r, (list, tuple, set)) else [r])
+        bul = JClass.forName("org.telegram.ui.Components.Bulletin")
+        r2 = ctx.plugin.hook_all_methods(bul, "show", _BulletinSuppressHook())
+        if r2:
+            _hooks.extend(r2 if isinstance(r2, (list, tuple, set)) else [r2])
+    except Exception as e:
+        log(f"[ylwayTweaks:badge] hook BulletinFactory warn: {e}")
 
 
 def get_status_badge(ctx) -> str:

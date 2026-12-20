@@ -789,12 +789,34 @@ class YiwayTweaksPlugin(BasePlugin):
         try:
             d = self.config.get_data_dir()
             ts = time.strftime("%Y%m%d_%H%M%S")
-            out = os.path.join(d, f"ylway_backup_{ts}.json")
+            fname = f"ylway_backup_{ts}.json"
+            out = os.path.join(d, fname)
             payload = self.config.dump_all()
             payload["_installed"] = load_installed(self.config.get_store_dir())
+            raw = json.dumps(payload, ensure_ascii=False, indent=2)
             with open(out, "w", encoding="utf-8") as f:
-                json.dump(payload, f, ensure_ascii=False, indent=2)
-            BulletinHelper.show_success(tr("backup_created", path=os.path.basename(out)), get_last_fragment())
+                f.write(raw)
+            frag = get_last_fragment()
+            act = frag.getParentActivity() if frag else None
+            # Also save a user-accessible copy & open share sheet so backups aren't trapped in private storage!
+            nt = self.get_java_class("com.ylway.tweaks.YiwayNativeTweaks")
+            if act is not None and nt is not None:
+                try:
+                    ext = act.getExternalFilesDir(None)
+                    if ext is not None:
+                        exp_dir = os.path.join(str(ext.getAbsolutePath()), "ylway_exports")
+                        os.makedirs(exp_dir, exist_ok=True)
+                        ext_out = os.path.join(exp_dir, fname)
+                        with open(ext_out, "w", encoding="utf-8") as f:
+                            f.write(raw)
+                        out = ext_out
+                except Exception:
+                    pass
+                try:
+                    nt.shareFile(act, out, "application/json", fname)
+                except Exception:
+                    pass
+            BulletinHelper.show_success(tr("backup_created", path=fname), frag)
         except Exception as e:
             BulletinHelper.show_error(str(e), get_last_fragment())
 
@@ -828,7 +850,8 @@ class YiwayTweaksPlugin(BasePlugin):
             cb = _Cb()
             _PROXY_KEEP.append(cb)
             dst = os.path.join(self.config.get_data_dir(), "picked_restore.json")
-            if bool(nt.openSystemFilePicker(act, "application/json", dst, cb)):
+            # Use */* because many Android file managers gray out application/json!
+            if bool(nt.openSystemFilePicker(act, "*/*", dst, cb)):
                 return
         # Fallback: pick from local ylwayTweaks_data/
         d = self.config.get_data_dir()

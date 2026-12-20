@@ -278,16 +278,20 @@ def present_clean_sheet(plugin, act, card_view, bg_col: int, on_dismiss=None):
     outer.setClipChildren(False)
     outer.setClipToPadding(False)
 
-    # Semi-transparent drag pill floating ABOVE the rounded sheet card
+    # Generous touch zone for the floating semi-transparent drag handle pill ABOVE the sheet card
+    handle_zone = LinearLayout(act)
+    handle_zone.setOrientation(LinearLayout.VERTICAL)
+    handle_zone.setGravity(Gravity.CENTER)
+    handle_zone.setPadding(0, _dp(10), 0, _dp(10))
+    handle_zone.setBackgroundColor(Color.TRANSPARENT)
+
     handle = View(act)
     h_bg = GradientDrawable()
     h_bg.setCornerRadius(_dpf(3))
     h_bg.setColor(_i32(0xA6FFFFFF))
     handle.setBackground(h_bg)
-    lp_h = LinearLayout.LayoutParams(_dp(40), _dp(4.2))
-    lp_h.topMargin = _dp(4)
-    lp_h.bottomMargin = _dp(8)
-    outer.addView(handle, lp_h)
+    handle_zone.addView(handle, LinearLayout.LayoutParams(_dp(42), _dp(4.5)))
+    outer.addView(handle_zone, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
     # Single clean 28dp rounded top sheet card (zero border/stroke)
     r28 = _dpf(28.0)
@@ -322,11 +326,36 @@ def present_clean_sheet(plugin, act, card_view, bg_col: int, on_dismiss=None):
         sheet.setApplyBottomPadding(False)
     except Exception:
         pass
+    try:
+        sheet.setCanDismissWithSwipe(False)
+    except Exception:
+        pass
+    try:
+        sheet.setCanceledOnTouchOutside(True)
+    except Exception:
+        pass
+    try:
+        sheet.setCanDismissWithTouchOutside(True)
+    except Exception:
+        pass
     if m3 is not None:
         try:
             m3.stripBottomSheetChrome(sheet, int(_i32(bg_col)))
         except Exception:
             pass
+        try:
+            class _DismissRun(dynamic_proxy(JRunnable)):
+                def run(inner_self):
+                    try:
+                        sheet.dismiss()
+                    except Exception:
+                        pass
+            m3.attachHandleDragToDismiss(handle_zone, outer, _keep(_DismissRun()))
+        except Exception:
+            pass
+    # Tapping transparent area around handle_zone (above card) also dismisses cleanly
+    outer.setOnClickListener(make_click(lambda _v: sheet.dismiss()))
+    card_view.setClickable(True)
     if on_dismiss is not None:
         class _Dis(dynamic_proxy(DialogInterface.OnDismissListener)):
             def onDismiss(self, _d):
@@ -336,7 +365,7 @@ def present_clean_sheet(plugin, act, card_view, bg_col: int, on_dismiss=None):
                     pass
         sheet.setOnDismissListener(_keep(_Dis()))
     sheet.show()
-    # Strip once more after show/layout in case BottomSheet re-applies padding
+    # Strip once more after show/layout in case BottomSheet re-applies padding / swipe flag
     if m3 is not None:
         try:
             m3.stripBottomSheetChrome(sheet, int(_i32(bg_col)))

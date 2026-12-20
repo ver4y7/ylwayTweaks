@@ -49,8 +49,8 @@
       "desc": "Cherrygram badges, Epic tiers, Custom $50 badges & 3D showcase",
       "desc_ru": "Значки Cherrygram, Epic-уровни, Custom $50 бейджи и 3D-окно",
       "package": "store/tweaks/badge.zip",
-      "size_bytes": 8344,
-      "sha256": "847db294aea07954ac9c28eadaaa9864b08bac8266c77b2174d60c4bd6ae2398"
+      "size_bytes": 8980,
+      "sha256": "2119660f0bcaf3a91800a308b3f008e6fa4b00cfcba7de1d4f76ea1afcc6d9b4"
     },
     {
       "id": "photo",
@@ -62,7 +62,7 @@
       "desc_ru": "HiRez HD 4080px + Google Photo Picker в меню вложений",
       "package": "store/tweaks/photo.zip",
       "size_bytes": 29803,
-      "sha256": "c85efc89a91f4c89bdf4bec452679e456bd9641222172e19f74086a52b7c0ad6"
+      "sha256": "7b1b45cc1649c887ffe3b5e47dd715e1fca46de3b8dc89f5196bbe19967ef262"
     },
     {
       "id": "pill",
@@ -74,7 +74,7 @@
       "desc_ru": "Перенос Pill Stack из поиска в шапку главного экрана",
       "package": "store/tweaks/pill.zip",
       "size_bytes": 15245,
-      "sha256": "ce1775603fc5fabc9af1cde96ef009993a312c016c0ae3dbc4337388dbfc9a22"
+      "sha256": "1ee7ef70218c85573ff7e0fc290800c9f2834fb35fdda95c38075b38361b445a"
     },
     {
       "id": "marquee",
@@ -86,7 +86,7 @@
       "desc_ru": "Плавная прокрутка длинных заголовков и имён",
       "package": "store/tweaks/marquee.zip",
       "size_bytes": 1470,
-      "sha256": "52c8787187da99d558b2c6b73ded58d9fa499737073eadae1e4524626baea58a"
+      "sha256": "6ee598c31a25fd23257b9a628b09cac67c363c8167d44816f369853a1ddd1441"
     },
     {
       "id": "tdesktop",
@@ -98,7 +98,7 @@
       "desc_ru": "Время захода в стиле TDesktop (плюс встроенный тумблер ETG)",
       "package": "store/tweaks/tdesktop.zip",
       "size_bytes": 2368,
-      "sha256": "de6a082bdffe0be8e09ed701f460c4255594ed3690641cd2ed603fe9e1daf809"
+      "sha256": "8bb0fff3b5994a811aa2320676d182fe0339a2622883a58723e9d110b02c6a0e"
     },
     {
       "id": "zwy",
@@ -110,7 +110,7 @@
       "desc_ru": "CompactPlugins + Material 3 список настроек без ZwyLib",
       "package": "store/tweaks/zwy.zip",
       "size_bytes": 38316,
-      "sha256": "ffa6c5134b8f8c9e039902724728b237e4174e75a10ab91f39c54b78bc07f45f"
+      "sha256": "6b2540df2f4429a84fd005546a099916aafb0fbf3624434ce53a7a7a20ad73d5"
     },
     {
       "id": "export",
@@ -146,7 +146,7 @@
       "desc_ru": "Отправка стикеров без привязки к исходному стикерпаку",
       "package": "store/tweaks/stickers.zip",
       "size_bytes": 1431,
-      "sha256": "141a588c2d7762964a81c689e0cddd7d7a562e79fa5aaad111982c368b2941d3"
+      "sha256": "da0c1eebc7c23c1ca844e90fccedf89e83211f5753b6dae0b7ce53424cb6c15d"
     },
     {
       "id": "names",
@@ -158,7 +158,7 @@
       "desc_ru": "Локальные имена контактов, групп и каналов",
       "package": "store/tweaks/names.zip",
       "size_bytes": 2818,
-      "sha256": "e6b3cf534a9c276d02fd8e6c99c9058c5d93434cdc97c41a75ff98cc50df4f7e"
+      "sha256": "7c0a2759732c1fd8400a118391f2d4195cd4ddb05625b0461cb7b3611b8ad07c"
     },
     {
       "id": "messages",
@@ -170,7 +170,7 @@
       "desc_ru": "Локальное изменение текста, времени и удаление сообщений",
       "package": "store/tweaks/messages.zip",
       "size_bytes": 2977,
-      "sha256": "765a03def12936febb52a628e415ca89927908138b98cb56a1b53f66d87433f2"
+      "sha256": "4c06f64fbfef6b77213beab2f39300b04fff02ec3818d268cccf159fd230f714"
     },
     {
       "id": "security",
@@ -182,7 +182,7 @@
       "desc_ru": "Защита от фишинга и трекеров (ленивый mmap-индекс / Lite)",
       "package": "store/tweaks/security.zip",
       "size_bytes": 4784,
-      "sha256": "01ffb7994806f3d98d30f60fdb4507d1fe57196301c397415683e3b8eea41ed2"
+      "sha256": "c1d2d00bb5c5a1d68bece75cdbc99d958cc7ec2a3908ca605b3efbb68bb22028"
     },
     {
       "id": "bot_login",

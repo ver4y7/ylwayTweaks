@@ -537,12 +537,81 @@ public final class YiwayM3eUi {
             } catch (Throwable ignored) {
             }
             try {
+                java.lang.reflect.Field fSwipe = cls.getDeclaredField("canDismissWithSwipe");
+                fSwipe.setAccessible(true);
+                fSwipe.setBoolean(bottomSheet, false);
+            } catch (Throwable ignored) {
+            }
+            try {
+                java.lang.reflect.Method mSwipe = cls.getMethod("setCanDismissWithSwipe", boolean.class);
+                mSwipe.invoke(bottomSheet, false);
+            } catch (Throwable ignored) {
+            }
+            try {
+                java.lang.reflect.Method mOut = cls.getMethod("setCanceledOnTouchOutside", boolean.class);
+                mOut.invoke(bottomSheet, true);
+            } catch (Throwable ignored) {
+            }
+            try {
+                java.lang.reflect.Method mOut2 = cls.getMethod("setCanDismissWithTouchOutside", boolean.class);
+                mOut2.invoke(bottomSheet, true);
+            } catch (Throwable ignored) {
+            }
+            try {
                 java.lang.reflect.Method mFix = cls.getMethod("fixNavigationBar", int.class);
                 mFix.invoke(bottomSheet, navBarColor);
             } catch (Throwable ignored) {
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    /**
+     * Allows dismissing the BottomSheet ONLY by dragging the top handle zone downward
+     * (never by scrolling inner content downward!).
+     */
+    public static void attachHandleDragToDismiss(final View handleZone, final View sheetRoot, final Runnable onDismiss) {
+        if (handleZone == null || sheetRoot == null) return;
+        handleZone.setClickable(true);
+        handleZone.setOnTouchListener(new View.OnTouchListener() {
+            private float downRawY = 0f;
+            private float curDy = 0f;
+            private boolean dragging = false;
+            private final float thresholdPx = YiwayDexBridge.dpf(88f);
+
+            @Override
+            public boolean onTouch(View v, MotionEvent ev) {
+                int action = ev.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    downRawY = ev.getRawY();
+                    curDy = 0f;
+                    dragging = true;
+                    sheetRoot.animate().cancel();
+                    if (v.getParent() != null) {
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    return true;
+                } else if (action == MotionEvent.ACTION_MOVE && dragging) {
+                    float dy = ev.getRawY() - downRawY;
+                    curDy = Math.max(0f, dy);
+                    sheetRoot.setTranslationY(curDy);
+                    return true;
+                } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && dragging) {
+                    dragging = false;
+                    if (curDy >= thresholdPx && onDismiss != null) {
+                        sheetRoot.animate()
+                                .translationY(Math.max(sheetRoot.getHeight(), YiwayDexBridge.dpf(360f)))
+                                .setDuration(180L)
+                                .withEndAction(onDismiss)
+                                .start();
+                    } else {
+                        sheetRoot.animate().translationY(0f).setDuration(180L).start();
+                    }
+                    return true;
+                }
+                return false;
+            }
+        });
     }
 
     private static void applyNavVisuals(GroupState st, int surface, int accent, int textPrimary) {
