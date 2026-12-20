@@ -695,6 +695,10 @@ class _BadgeBulletinHook(MethodHook):
             if ch_info is None and not etg_meta["has_etg"]:
                 return
             txt = str(args[1]).lower()
+            # Never hijack Telegram Premium emoji status bulletins!
+            ignore_markers = ("эмодзи", "emoji", "набора", "из набора", "status", "статус", "премиум", "premium")
+            if any(im in txt for im in ignore_markers):
+                return
             markers = (
                 "поддержал разработку", "поддержала разработку", "уникальный значок",
                 "supported extera", "supported the development", "unique badge",

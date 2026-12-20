@@ -49,8 +49,8 @@
       "desc": "Cherrygram badges, Epic tiers, Custom $50 badges & 3D showcase",
       "desc_ru": "Значки Cherrygram, Epic-уровни, Custom $50 бейджи и 3D-окно",
       "package": "store/tweaks/badge.zip",
-      "size_bytes": 9879,
-      "sha256": "b5b015765462ad0f3778b2f0c350a0ac8fbe7e88bca12ae320d1e8c643f56032"
+      "size_bytes": 9999,
+      "sha256": "b551db5df4a7e1bb270148008bba56e7ea1df619dfa8df70b9fd76a1b37162dc"
     },
     {
       "id": "photo",
