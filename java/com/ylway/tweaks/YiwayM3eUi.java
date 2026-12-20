@@ -394,4 +394,168 @@ public final class YiwayM3eUi {
             }
         }
     }
+
+    /**
+     * Clips a view cleanly to rounded top corners (e.g. 28dp) with flat bottom corners.
+     */
+    public static void applyTopRoundedClip(View view, float topRadiusDp) {
+        if (view == null || Build.VERSION.SDK_INT < 21) return;
+        final int rPx = YiwayDexBridge.dp(topRadiusDp);
+        view.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, v.getWidth(), v.getHeight() + rPx, rPx);
+            }
+        });
+        view.setClipToOutline(true);
+    }
+
+    /**
+     * MD3 3-button segmented tab bar with NO outer card background.
+     * Each button has its own pill surface; selected tab is solid accent with contrast text.
+     */
+    public static LinearLayout createNavTabBar(
+            Context ctx,
+            String[] labels,
+            int initialIdx,
+            final ValueCallback<Integer> onSelect
+    ) {
+        final int n = labels != null ? labels.length : 0;
+        final boolean dark = YiwayDexBridge.isDarkTheme();
+        final int accent = resolveAccentColor();
+        final int textPrimary = resolveTextPrimary(dark);
+        final int surface = resolveCardSurfaceColor(dark);
+
+        final LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBackgroundColor(Color.TRANSPARENT);
+
+        final GroupState st = new GroupState(n, initialIdx, true);
+        row.setTag(TAG_GROUP_STATE, st);
+
+        for (int i = 0; i < n; i++) {
+            final int idx = i;
+            GradientDrawable bg = new GradientDrawable();
+            st.backgrounds.add(bg);
+
+            TextView btn = new TextView(ctx);
+            btn.setText(labels[i]);
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f);
+            btn.setTypeface(Typeface.DEFAULT_BOLD);
+            btn.setGravity(Gravity.CENTER);
+            btn.setSingleLine(true);
+            btn.setEllipsize(TextUtils.TruncateAt.END);
+            btn.setPadding(YiwayDexBridge.dp(8f), YiwayDexBridge.dp(11f), YiwayDexBridge.dp(8f), YiwayDexBridge.dp(11f));
+            btn.setBackground(bg);
+            btn.setClickable(true);
+            btn.setFocusable(true);
+            applyPressScale(btn);
+            st.itemViews.add(btn);
+            st.titleViews.add(btn);
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, YiwayDexBridge.dp(44f), 1f);
+            if (i > 0) lp.leftMargin = YiwayDexBridge.dp(6f);
+
+            btn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (st.selectedIndex == idx) return;
+                    try {
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    } catch (Throwable ignored) {
+                    }
+                    final float[] start = st.progress.clone();
+                    st.selectedIndex = idx;
+                    if (st.animator != null) st.animator.cancel();
+                    st.animator = ValueAnimator.ofFloat(0f, 1f);
+                    st.animator.setDuration(210L);
+                    st.animator.setInterpolator(new OvershootInterpolator(0.85f));
+                    st.animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                        @Override
+                        public void onAnimationUpdate(ValueAnimator a) {
+                            float t = (Float) a.getAnimatedValue();
+                            for (int j = 0; j < st.progress.length; j++) {
+                                float target = (j == idx) ? 1f : 0f;
+                                st.progress[j] = Math.max(0f, Math.min(1f, start[j] + (target - start[j]) * t));
+                            }
+                            applyNavVisuals(st, surface, accent, textPrimary);
+                        }
+                    });
+                    st.animator.start();
+                    if (onSelect != null) {
+                        onSelect.onReceiveValue(idx);
+                    }
+                }
+            });
+            row.addView(btn, lp);
+        }
+        applyNavVisuals(st, surface, accent, textPrimary);
+        return row;
+    }
+
+    /**
+     * Strips exteraGram BottomSheet's default shadowDrawable & padding so a single clean
+     * 28dp rounded card renders below a floating semi-transparent drag handle pill.
+     */
+    public static void stripBottomSheetChrome(Object bottomSheet, int navBarColor) {
+        if (bottomSheet == null) return;
+        try {
+            Class<?> cls = bottomSheet.getClass();
+            while (cls != null && !cls.getName().equals("org.telegram.ui.ActionBar.BottomSheet")) {
+                cls = cls.getSuperclass();
+            }
+            if (cls == null) cls = bottomSheet.getClass();
+            try {
+                java.lang.reflect.Field fShadow = cls.getDeclaredField("shadowDrawable");
+                fShadow.setAccessible(true);
+                fShadow.set(bottomSheet, new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            } catch (Throwable ignored) {
+            }
+            try {
+                java.lang.reflect.Field fPadTop = cls.getDeclaredField("backgroundPaddingTop");
+                fPadTop.setAccessible(true);
+                fPadTop.setInt(bottomSheet, 0);
+            } catch (Throwable ignored) {
+            }
+            try {
+                java.lang.reflect.Field fPadLeft = cls.getDeclaredField("backgroundPaddingLeft");
+                fPadLeft.setAccessible(true);
+                fPadLeft.setInt(bottomSheet, 0);
+            } catch (Throwable ignored) {
+            }
+            try {
+                java.lang.reflect.Field fCv = cls.getDeclaredField("containerView");
+                fCv.setAccessible(true);
+                Object cv = fCv.get(bottomSheet);
+                if (cv instanceof ViewGroup) {
+                    ViewGroup vg = (ViewGroup) cv;
+                    vg.setBackground(null);
+                    vg.setPadding(0, 0, 0, 0);
+                    vg.setClipChildren(false);
+                    vg.setClipToPadding(false);
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                java.lang.reflect.Method mFix = cls.getMethod("fixNavigationBar", int.class);
+                mFix.invoke(bottomSheet, navBarColor);
+            } catch (Throwable ignored) {
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void applyNavVisuals(GroupState st, int surface, int accent, int textPrimary) {
+        int onAccent = resolveContrastOnColor(accent);
+        float baseR = YiwayDexBridge.dpf(14f);
+        float activeR = YiwayDexBridge.dpf(22f);
+        for (int i = 0; i < st.itemViews.size(); i++) {
+            float p = st.progress[i];
+            GradientDrawable bg = st.backgrounds.get(i);
+            bg.setColor(blendArgb(surface, accent, p));
+            float r = baseR + (activeR - baseR) * p;
+            bg.setCornerRadius(r);
+            st.titleViews.get(i).setTextColor(blendArgb(textPrimary, onAccent, p));
+        }
+    }
 }

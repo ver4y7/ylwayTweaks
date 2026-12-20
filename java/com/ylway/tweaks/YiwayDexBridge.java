@@ -273,4 +273,54 @@ public final class YiwayDexBridge {
             return null;
         }
     }
+
+    /**
+     * Loads a sub-DEX file (e.g. from a downloaded tweak package) safely on Android 8-16.
+     */
+    public static ClassLoader loadDexFromPath(Context ctx, String absPath) {
+        if (ctx == null || absPath == null || absPath.isEmpty()) return null;
+        try {
+            File src = new File(absPath);
+            if (!src.isFile()) return null;
+            ClassLoader parent = ctx.getClassLoader();
+            if (Build.VERSION.SDK_INT >= 26) {
+                try {
+                    java.io.FileInputStream fis = new java.io.FileInputStream(src);
+                    byte[] data = new byte[(int) src.length()];
+                    int off = 0;
+                    while (off < data.length) {
+                        int n = fis.read(data, off, data.length - off);
+                        if (n <= 0) break;
+                        off += n;
+                    }
+                    fis.close();
+                    return new InMemoryDexClassLoader(ByteBuffer.wrap(data), parent);
+                } catch (Throwable ignored) {
+                }
+            }
+            File roDir = new File(ctx.getFilesDir(), "ylway_ro_dex");
+            if (!roDir.exists()) roDir.mkdirs();
+            File dst = new File(roDir, src.getName());
+            if (dst.exists()) {
+                dst.setWritable(true, true);
+                dst.delete();
+            }
+            java.io.FileInputStream in = new java.io.FileInputStream(src);
+            FileOutputStream out = new FileOutputStream(dst);
+            byte[] buf = new byte[8192];
+            int r;
+            while ((r = in.read(buf)) > 0) {
+                out.write(buf, 0, r);
+            }
+            in.close();
+            out.close();
+            dst.setWritable(false, false);
+            dst.setReadOnly();
+            String opt = ctx.getDir("ylway_dex_opt", 0).getAbsolutePath();
+            return new DexClassLoader(dst.getAbsolutePath(), opt, null, parent);
+        } catch (Throwable t) {
+            Log.w(TAG, "loadDexFromPath failed: " + t.getMessage());
+            return null;
+        }
+    }
 }

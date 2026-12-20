@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-ylwayTweaks — Unified modular tweaks suite for exteraGram 13.4.6+
-Author: @ylway
-UI: Material Design 3 Expressive connected cards (modeled on hs6)
+ylwayTweaks Store Loader v0.1 (@ylway)
+- ZERO bundled local tweaks: downloads tweaks from github.com/ver4y7/ylwayTweaks
+- Transparent hero header (no card background) + 3-dots ActionBar menu (Translate, Updates, Status, GitHub)
+- 3-button MD3 nav bar: Installed | Catalog | Settings
+- Clean 28dp rounded BottomSheets with floating semi-transparent handle + live 1s ticker
 """
+import importlib.util
 import json
 import os
 import shutil
@@ -12,83 +15,78 @@ import threading
 import time
 import traceback
 
+from android.content import Intent
+from android.graphics import Color, Typeface
+from android.net import Uri
+from android.text import TextUtils
+from android.util import TypedValue
+from android.view import Gravity, View
+from android.widget import FrameLayout, LinearLayout, TextView
 from android_utils import log, run_on_ui_thread
-from base_plugin import AppEvent, BasePlugin
-from client_utils import GLOBAL_QUEUE, get_last_fragment, run_on_queue
+from base_plugin import AppEvent, BasePlugin, MethodHook
+from client_utils import get_last_fragment
 from com.exteragram.messenger.plugins import PluginsController
 from dalvik.system import DexClassLoader, InMemoryDexClassLoader
-from java import dynamic_proxy, jarray, jboolean, jclass, jdouble, jfloat, jint, jlong
+from java import dynamic_proxy, jarray, jboolean, jdouble, jfloat, jint, jlong
 from java.io import File as JFile
-from java.lang import Boolean as JBoolean, Object
+from java.lang import Boolean as JBoolean, Class as JClass, Object
 from java.nio import ByteBuffer
 from org.telegram.messenger import ApplicationLoader
 from ui.alert import AlertDialogBuilder
 from ui.bulletin import BulletinHelper
 
-# Note: Elyx custom importer does not define __file__; package imports work natively!
-from .config import PLUGIN_ID, PLUGIN_VERSION, ConfigStore
-from .github_sync import check_for_updates
-from .i18n import get_lang, tr
-from .modules import (
-    mod_anon_stickers,
-    mod_async,
-    mod_cherry,
-    mod_dkta,
-    mod_exterium,
-    mod_export,
-    mod_fservice,
-    mod_link_guard,
-    mod_local_name,
-    mod_marquee,
-    mod_msg_editor,
-    mod_photo,
-    mod_pill,
-    mod_shortcuts,
-    mod_tdesktop,
-    mod_zwy,
+from .config import (
+    DEFAULT_GH_BRANCH,
+    DEFAULT_GH_OWNER,
+    DEFAULT_GH_REPO,
+    PLUGIN_ID,
+    PLUGIN_VERSION,
+    ConfigStore,
+    is_newer_version,
 )
+from .github_sync import (
+    check_updates_summary,
+    fetch_catalog,
+    install_tweak_from_github,
+    load_cached_catalog,
+    load_installed,
+    uninstall_tweak,
+)
+from .i18n import get_lang, get_lang_mode, set_lang_mode, tr
 from .ui_m3 import (
+    MATCH_PARENT,
+    WRAP_CONTENT,
     M3SheetBuilder,
-    make_hero_card,
-    make_quick_actions_row,
+    _dp,
+    _i32,
+    accent_color,
+    alpha_color,
+    apply_card_shape,
+    apply_press_scale,
+    make_click,
+    make_custom_row,
+    make_hero_header,
+    make_nav_bar,
+    make_pill_badge,
+    make_pill_button,
     make_section_header,
-    make_tweak_card,
+    make_switch_view,
+    text_primary,
+    text_secondary,
 )
 
 __id__ = "ylwayTweaks"
 __name__ = "ylwayTweaks"
-__description__ = "ylwayTweaks — единый оптимизированный набор твиков для exteraGram 13.4.6 с Material Design 3 настройками."
+__description__ = "ylwayTweaks v0.1 — modular MD3 tweak store for exteraGram 13.4.6+ (@ylway)."
 __author__ = "@ylway"
-__version__ = "1.0.0"
+__version__ = "0.1"
 __app_version__ = ">=12.10.6"
 __sdk_version__ = ">=1.4.4.3"
 
-ALL_MODULES = [
-    # Background & Performance
-    mod_async,
-    mod_dkta,
-    mod_fservice,
-    mod_exterium,
-    # UI & Badges
-    mod_cherry,
-    mod_photo,
-    mod_pill,
-    mod_marquee,
-    mod_tdesktop,
-    mod_zwy,
-    # Tools & Security
-    mod_export,
-    mod_shortcuts,
-    mod_anon_stickers,
-    mod_local_name,
-    mod_msg_editor,
-    mod_link_guard,
-]
+_PROXY_KEEP = []
 
 
 class _StaticJavaWrapper:
-    """Thin cached reflection wrapper around classes loaded from InMemoryDexClassLoader."""
-
     def __init__(self, java_cls):
         self._cls = java_cls
         self._methods = {}
@@ -134,11 +132,10 @@ class _StaticJavaWrapper:
 
 
 class _PluginContext:
-    """Shared context passed to every tweak module for clean isolation."""
-
-    def __init__(self, plugin):
+    def __init__(self, plugin, mod_dir=""):
         self.plugin = plugin
         self.config = plugin.config
+        self.mod_dir = mod_dir
 
     def get_app_context(self):
         try:
@@ -150,7 +147,71 @@ class _PluginContext:
         return self.plugin.get_java_class(class_name)
 
     def load_bundled_dex(self, filename: str):
+        if self.mod_dir:
+            cand = os.path.join(self.mod_dir, filename)
+            if os.path.isfile(cand):
+                return self.plugin.load_dex_file(cand)
         return self.plugin.load_bundled_dex(filename)
+
+    def tr(self, key: str, **kwargs):
+        return tr(key, **kwargs)
+
+    def get_lang(self):
+        return get_lang()
+
+    def get_loaded_module(self, mod_id: str):
+        return self.plugin._loaded_mods.get(mod_id)
+
+    def refresh_ui(self):
+        self.plugin._reload_ui()
+
+
+class _ActionBarMenuHook(MethodHook):
+    """Replaces ETG's standalone translate/reset buttons with a single 3-dots menu on ylwayTweaks."""
+
+    def __init__(self, plugin):
+        self.plugin = plugin
+
+    def after_hooked_method(self, param):
+        try:
+            act_frag = param.thisObject
+            f_plug = act_frag.getClass().getDeclaredField("plugin")
+            f_plug.setAccessible(True)
+            p_obj = f_plug.get(act_frag)
+            if p_obj is None or str(p_obj.getId()) != PLUGIN_ID:
+                return
+            for fname in ("translateItem", "resetItem"):
+                try:
+                    f = act_frag.getClass().getDeclaredField(fname)
+                    f.setAccessible(True)
+                    item = f.get(act_frag)
+                    if item is not None:
+                        item.setVisibility(View.GONE)
+                except Exception:
+                    pass
+            f_ab = None
+            c = act_frag.getClass()
+            while c is not None:
+                try:
+                    f_ab = c.getDeclaredField("actionBar")
+                    f_ab.setAccessible(True)
+                    break
+                except Exception:
+                    c = c.getSuperclass()
+            if f_ab is None:
+                return
+            ab = f_ab.get(act_frag)
+            if ab is None:
+                return
+            menu = ab.createMenu()
+            if menu is None or menu.getItem(9701) is not None:
+                return
+            from org.telegram.messenger import R
+            more = menu.addItem(9701, R.drawable.ic_ab_other)
+            more.setContentDescription("Menu")
+            more.setOnClickListener(make_click(lambda v: self.plugin._show_overflow_menu(v)))
+        except Exception as e:
+            log(f"[ylwayTweaks] header menu hook warn: {e}")
 
 
 class YiwayTweaksPlugin(BasePlugin):
@@ -161,10 +222,15 @@ class YiwayTweaksPlugin(BasePlugin):
         self._dex_cl = None
         self._java_cache = {}
         self._sub_dex_cache = {}
+        self._loaded_mods = {}       # tid -> (module_obj, mod_ctx)
         self._module_errors = {}
+        self._current_tab = 0        # 0=Installed, 1=Catalog, 2=Settings
+        self._busy_ids = set()
+        self._header_hook = None
+        self._header_hook_ok = False
+        self._catalog_fetching = False
 
     def _find_res_file(self, filename: str):
-        # 1. Try Elyx assets API
         try:
             from elyx import assets
             a = assets.get(filename)
@@ -172,18 +238,31 @@ class YiwayTweaksPlugin(BasePlugin):
                 return str(a.path), a
         except Exception:
             pass
-        # 2. Direct disk candidates
         app_ctx = self.ctx.get_app_context()
         if app_ctx is not None:
             base = str(app_ctx.getFilesDir().getAbsolutePath())
             for cand in (
                 os.path.join(base, "plugins", "ElyxPlugins", PLUGIN_ID, PLUGIN_ID, "res", filename),
                 os.path.join(base, "plugins", "ElyxPlugins", PLUGIN_ID, "res", filename),
-                os.path.join(base, "plugins", "ElyxPlugins", PLUGIN_ID, "assets", filename),
             ):
                 if os.path.isfile(cand):
                     return cand, None
         return None, None
+
+    def load_dex_file(self, abs_path: str):
+        if abs_path in self._sub_dex_cache:
+            return self._sub_dex_cache[abs_path]
+        bridge = self.get_java_class("com.ylway.tweaks.YiwayDexBridge")
+        app_ctx = self.ctx.get_app_context()
+        if bridge is not None and app_ctx is not None:
+            try:
+                cl = bridge.loadDexFromPath(app_ctx, str(abs_path))
+                if cl is not None:
+                    self._sub_dex_cache[abs_path] = cl
+                    return cl
+            except Exception as e:
+                log(f"[ylwayTweaks] load_dex_file warn: {e}")
+        return None
 
     def load_bundled_dex(self, filename: str):
         if filename in self._sub_dex_cache:
@@ -209,7 +288,7 @@ class YiwayTweaksPlugin(BasePlugin):
                 except Exception:
                     pass
             if path and app_ctx is not None:
-                dest_dir = JFile(app_ctx.getFilesDir(), "yiway_dex")
+                dest_dir = JFile(app_ctx.getFilesDir(), "ylway_dex")
                 if not dest_dir.exists():
                     dest_dir.mkdirs()
                 dest = JFile(dest_dir, filename)
@@ -219,7 +298,7 @@ class YiwayTweaksPlugin(BasePlugin):
                 shutil.copyfile(path, dest.getAbsolutePath())
                 dest.setWritable(False, False)
                 dest.setReadOnly()
-                opt = app_ctx.getDir("yiway_dex_opt", 0).getAbsolutePath()
+                opt = app_ctx.getDir("ylway_dex_opt", 0).getAbsolutePath()
                 cl = DexClassLoader(dest.getAbsolutePath(), opt, None, parent_cl)
                 self._sub_dex_cache[filename] = cl
                 return cl
@@ -243,157 +322,405 @@ class YiwayTweaksPlugin(BasePlugin):
             log(f"[ylwayTweaks] get_java_class({class_name}) err: {e}")
             return None
 
-    def on_plugin_load(self):
-        # Load core DEX first
-        self._dex_cl = self.load_bundled_dex("classes.dex")
-        enabled_n = 0
-        for mod in ALL_MODULES:
-            if not self.config.get_bool(mod.ENABLED_KEY):
-                continue
+    def _sync_lang(self):
+        mode = self.config.get_str("ui_lang_mode", "en")
+        set_lang_mode(mode)
+        svc = self.get_java_class("com.ylway.tweaks.YiwayServiceManager")
+        if svc is not None:
             try:
-                mod.enable(self.ctx)
-                enabled_n += 1
-            except Exception as e:
-                self._module_errors[mod.MOD_ID] = str(e)
-                log(f"[ylwayTweaks] enable {mod.MOD_ID} err: {e}\n{traceback.format_exc()}")
-        self.log(f"ylwayTweaks v{PLUGIN_VERSION} loaded ({enabled_n}/{len(ALL_MODULES)} tweaks active)")
+                svc.setRussian(get_lang() == "ru")
+            except Exception:
+                pass
+
+    def _install_header_menu_hook(self):
+        if self._header_hook is not None:
+            return
+        try:
+            cls = JClass.forName("com.exteragram.messenger.plugins.ui.PluginSettingsActivity")
+            for m in cls.getDeclaredMethods():
+                if m.getName() == "createView" and len(m.getParameterTypes()) == 1:
+                    m.setAccessible(True)
+                    self._header_hook = self.hook_method(m, _ActionBarMenuHook(self))
+                    self._header_hook_ok = self._header_hook is not None
+                    break
+        except Exception as e:
+            log(f"[ylwayTweaks] PluginSettingsActivity hook skipped: {e}")
+            self._header_hook_ok = False
+
+    def _load_tweak_module(self, tid: str, meta: dict):
+        store_dir = self.config.get_store_dir()
+        mod_dir = os.path.join(store_dir, "tweaks", tid)
+        mod_py = os.path.join(mod_dir, "module.py")
+        if not os.path.isfile(mod_py):
+            return None
+        try:
+            if mod_dir not in sys.path:
+                sys.path.insert(0, mod_dir)
+            spec = importlib.util.spec_from_file_location(f"ylway_tweak_{tid}_{int(time.time())}", mod_py)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            mctx = _PluginContext(self, mod_dir=mod_dir)
+            self._loaded_mods[tid] = (mod, mctx)
+            self._module_errors.pop(tid, None)
+            if self.config.get_bool(mod.ENABLED_KEY, True):
+                mod.enable(mctx)
+            return mod
+        except Exception as e:
+            self._module_errors[tid] = str(e)
+            log(f"[ylwayTweaks] load tweak {tid} err: {e}\n{traceback.format_exc()}")
+            return None
+
+    def _unload_tweak_module(self, tid: str):
+        pair = self._loaded_mods.pop(tid, None)
+        if pair is None:
+            return
+        mod, mctx = pair
+        try:
+            mod.on_unload(mctx)
+        except Exception as e:
+            log(f"[ylwayTweaks] unload tweak {tid} err: {e}")
+
+    def on_plugin_load(self):
+        self._dex_cl = self.load_bundled_dex("classes.dex")
+        self._sync_lang()
+        self._install_header_menu_hook()
+
+        store_dir = self.config.get_store_dir()
+        installed = load_installed(store_dir)
+        for tid, meta in installed.items():
+            self._load_tweak_module(tid, meta)
+        self.log(f"ylwayTweaks v{PLUGIN_VERSION} store loader ready ({len(self._loaded_mods)} installed)")
 
     def on_plugin_unload(self):
-        for mod in ALL_MODULES:
+        for tid in list(self._loaded_mods.keys()):
+            self._unload_tweak_module(tid)
+        if self._header_hook is not None:
             try:
-                mod.on_unload(self.ctx)
-            except Exception as e:
-                log(f"[ylwayTweaks] unload {mod.MOD_ID} err: {e}")
+                self.unhook_method(self._header_hook)
+            except Exception:
+                pass
+            self._header_hook = None
         self._java_cache.clear()
         self._sub_dex_cache.clear()
         self._dex_cl = None
-        self.log("ylwayTweaks unloaded cleanly")
 
     def on_app_event(self, event_type: AppEvent):
-        for mod in (mod_async, mod_exterium):
-            try:
-                mod.on_app_event(self.ctx, event_type)
-            except Exception as e:
-                log(f"[ylwayTweaks] app_event {mod.MOD_ID} err: {e}")
+        for tid, (mod, mctx) in list(self._loaded_mods.items()):
+            fn = getattr(mod, "on_app_event", None)
+            if fn is not None:
+                try:
+                    fn(mctx, event_type)
+                except Exception:
+                    pass
 
     def pre_request_hook(self, request_name: str, account: int, request):
-        try:
-            res = mod_msg_editor.on_pre_request(request_name)
-            if res is not None:
-                return res
-        except Exception:
-            pass
+        pair = self._loaded_mods.get("messages")
+        if pair is not None:
+            fn = getattr(pair[0], "on_pre_request", None)
+            if fn is not None:
+                try:
+                    return fn(request_name)
+                except Exception:
+                    pass
         return None
 
-    def _toggle_module(self, mod, checked: bool):
+    def _reload_ui(self):
+        run_on_ui_thread(self._reload_ui_sync)
+
+    def _reload_ui_sync(self):
+        try:
+            PluginsController.getInstance().loadPluginSettings(PLUGIN_ID)
+        except Exception:
+            pass
+
+    def _tweak_title(self, meta: dict) -> str:
+        tid = meta.get("id", "")
+        if get_lang() == "ru":
+            return meta.get("title_ru") or tr(f"t_{tid}_title")
+        return meta.get("title") or tr(f"t_{tid}_title")
+
+    def _tweak_desc(self, meta: dict) -> str:
+        tid = meta.get("id", "")
+        if get_lang() == "ru":
+            return meta.get("desc_ru") or tr(f"t_{tid}_desc")
+        return meta.get("desc") or tr(f"t_{tid}_desc")
+
+    def _gh_coords(self):
+        return (
+            self.config.get_str("gh_owner", DEFAULT_GH_OWNER).strip() or DEFAULT_GH_OWNER,
+            self.config.get_str("gh_repo", DEFAULT_GH_REPO).strip() or DEFAULT_GH_REPO,
+            self.config.get_str("gh_branch", DEFAULT_GH_BRANCH).strip() or DEFAULT_GH_BRANCH,
+        )
+
+    def _open_url(self, url: str):
+        try:
+            app = self.ctx.get_app_context()
+            if app is not None:
+                intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                app.startActivity(intent)
+        except Exception as e:
+            BulletinHelper.show_error(str(e), get_last_fragment())
+
+    def _show_overflow_menu(self, anchor_view):
+        frag = get_last_fragment()
+        act = frag.getParentActivity() if frag else None
+        if act is None:
+            return
+        from android.widget import PopupMenu
+        pm = PopupMenu(act, anchor_view)
+        menu = pm.getMenu()
+        is_sys = (get_lang_mode() == "sys")
+        menu.add(0, 1, 0, tr("menu_english") if is_sys else tr("menu_translate"))
+        menu.add(0, 2, 1, tr("menu_check_updates"))
+        menu.add(0, 3, 2, tr("menu_status"))
+        menu.add(0, 4, 3, tr("menu_open_github"))
+
+        class _ItemClick(dynamic_proxy(PopupMenu.OnMenuItemClickListener)):
+            def onMenuItemClick(inner_self, item):
+                iid = int(item.getItemId())
+                if iid == 1:
+                    self._toggle_language()
+                elif iid == 2:
+                    self._refresh_catalog(notify=True)
+                elif iid == 3:
+                    self._open_status_sheet()
+                elif iid == 4:
+                    o, r, _ = self._gh_coords()
+                    self._open_url(f"https://github.com/{o}/{r}")
+                return True
+
+        listener = _ItemClick()
+        _PROXY_KEEP.append(listener)
+        pm.setOnMenuItemClickListener(listener)
+        pm.show()
+
+    def _toggle_language(self):
+        nxt = "en" if get_lang_mode() == "sys" else "sys"
+        self.config.set("ui_lang_mode", nxt)
+        self._sync_lang()
+        self._reload_ui()
+
+    def _refresh_catalog(self, notify: bool = True):
+        if self._catalog_fetching:
+            return
+        self._catalog_fetching = True
+        o, r, b = self._gh_coords()
+        store_dir = self.config.get_store_dir()
+
+        def _bg():
+            try:
+                cat = fetch_catalog(store_dir, o, r, b)
+                n = len(cat.get("tweaks") or [])
+                upd = check_updates_summary(store_dir, cat)
+                if notify:
+                    if upd["total_updates"] > 0:
+                        msg = tr("gh_update_found", n=upd["total_updates"])
+                    else:
+                        msg = tr("catalog_updated", n=n)
+                    run_on_ui_thread(lambda: BulletinHelper.show_success(msg, get_last_fragment()))
+                self._reload_ui()
+            except Exception as e:
+                if notify:
+                    run_on_ui_thread(lambda: BulletinHelper.show_error(tr("gh_err", err=str(e)[:60]), get_last_fragment()))
+            finally:
+                self._catalog_fetching = False
+
+        threading.Thread(target=_bg, daemon=True).start()
+
+    def _install_or_update(self, entry: dict, is_update: bool = False):
+        tid = str(entry.get("id", ""))
+        if not tid or tid in self._busy_ids:
+            return
+        self._busy_ids.add(tid)
+        self._reload_ui()
+        o, r, b = self._gh_coords()
+        store_dir = self.config.get_store_dir()
+
+        def _bg():
+            try:
+                if tid in self._loaded_mods:
+                    self._unload_tweak_module(tid)
+                meta = install_tweak_from_github(store_dir, o, r, b, entry)
+                self._load_tweak_module(tid, meta)
+                name = self._tweak_title(meta)
+                ver = meta["version"]
+                msg = tr("tweak_updated", name=name, ver=ver) if is_update else tr("tweak_installed", name=name, ver=ver)
+                run_on_ui_thread(lambda: BulletinHelper.show_success(msg, get_last_fragment()))
+            except Exception as e:
+                log(f"[ylwayTweaks] install {tid} err: {e}\n{traceback.format_exc()}")
+                run_on_ui_thread(lambda: BulletinHelper.show_error(tr("tweak_err", name=tid, err=str(e)[:60]), get_last_fragment()))
+            finally:
+                self._busy_ids.discard(tid)
+                self._reload_ui()
+
+        threading.Thread(target=_bg, daemon=True).start()
+
+    def _confirm_uninstall(self, tid: str, meta: dict):
+        frag = get_last_fragment()
+        act = frag.getParentActivity() if frag else None
+        if act is None:
+            return
+        name = self._tweak_title(meta)
+        b = AlertDialogBuilder(act)
+        b.setTitle(tr("confirm_remove_title", name=name))
+        b.setMessage(tr("confirm_remove_msg", name=name))
+
+        def _do(d, _w):
+            d.dismiss()
+            self._unload_tweak_module(tid)
+            uninstall_tweak(self.config.get_store_dir(), tid)
+            self._module_errors.pop(tid, None)
+            BulletinHelper.show_success(tr("tweak_removed", name=name), get_last_fragment())
+            self._reload_ui()
+
+        b.setPositiveButton(tr("btn_uninstall"), _do)
+        b.setNegativeButton(tr("cancel"), lambda d, _w: d.dismiss())
+        b.show()
+
+    def _toggle_module(self, tid: str, checked: bool):
+        pair = self._loaded_mods.get(tid)
+        if pair is None:
+            return
+        mod, mctx = pair
         self.config.set(mod.ENABLED_KEY, bool(checked))
         try:
             if checked:
-                mod.enable(self.ctx)
-                self._module_errors.pop(mod.MOD_ID, None)
+                mod.enable(mctx)
+                self._module_errors.pop(tid, None)
             else:
-                mod.disable(self.ctx)
+                mod.disable(mctx)
             BulletinHelper.show_success(tr("applied"), get_last_fragment())
+            self._reload_ui()
         except Exception as e:
-            self._module_errors[mod.MOD_ID] = str(e)
-            log(f"[ylwayTweaks] toggle {mod.MOD_ID} err: {e}")
-            BulletinHelper.show_error(tr("error_mod", name=mod.MOD_ID, err=str(e)[:60]), get_last_fragment())
+            self._module_errors[tid] = str(e)
+            BulletinHelper.show_error(tr("error_mod", name=tid, err=str(e)[:60]), get_last_fragment())
 
-    def _open_module_sheet(self, mod):
+    def _open_tweak_sheet(self, tid: str, meta: dict):
         frag = get_last_fragment()
         act = frag.getParentActivity() if frag else None
         if act is None:
             return
-        sheet = M3SheetBuilder(self, act, tr(mod.TITLE_KEY), tr(mod.DESC_KEY))
+        pair = self._loaded_mods.get(tid)
+        if pair is None:
+            return
+        mod, mctx = pair
+        ver = meta.get("version", "0.1")
+        sheet = M3SheetBuilder(self, act, self._tweak_title(meta), f"v{ver} • {self._tweak_desc(meta)}")
         sheet.new_group()
         sheet.add_switch(
             mod.ENABLED_KEY,
-            "Включить этот твик" if get_lang() == "ru" else "Enable this tweak",
-            default=self.config.get_bool(mod.ENABLED_KEY),
-            on_change=lambda v: self._toggle_module(mod, v),
+            tr("enable_tweak"),
+            default=self.config.get_bool(mod.ENABLED_KEY, True),
+            on_change=lambda v: self._toggle_module(tid, v),
         )
         try:
-            mod.build_settings(self.ctx, sheet)
+            mod.build_settings(mctx, sheet)
         except Exception as e:
-            log(f"[ylwayTweaks] build_settings {mod.MOD_ID} err: {e}\n{traceback.format_exc()}")
-            sheet.new_group().add_info("Ошибка настроек", str(e))
+            log(f"[ylwayTweaks] build_settings {tid} err: {e}\n{traceback.format_exc()}")
+            sheet.new_group().add_info("Error", str(e))
+
+        sheet.new_group()
+        sheet.add_action(
+            tr("btn_uninstall"),
+            f"{self._tweak_title(meta)} v{ver}",
+            on_click=lambda: (sheet.dismiss(), self._confirm_uninstall(tid, meta)),
+            danger=True,
+        )
         sheet.show()
 
-    def _open_diagnostics(self):
+    def _open_status_sheet(self):
         frag = get_last_fragment()
         act = frag.getParentActivity() if frag else None
         if act is None:
             return
-        ru = get_lang() == "ru"
         svc = self.get_java_class("com.ylway.tweaks.YiwayServiceManager")
+        dl = self.get_java_class("com.ylway.tweaks.YiwayDownloadController")
         bridge = self.get_java_class("com.ylway.tweaks.YiwayDexBridge")
         app_ctx = self.ctx.get_app_context()
-        doze = bool(bridge.isIgnoringBatteryOptimizations(app_ctx)) if (bridge and app_ctx) else False
-        lines = [
-            f"ylwayTweaks v{PLUGIN_VERSION} (@ylway)",
-            f"Core DEX: {'OK' if self._dex_cl else 'MISSING'}",
-            f"Doze whitelist: {'OK' if doze else 'NO (ограничено!)'}",
-            f"Engine running: {bool(svc.isEngineRunning()) if svc else False}",
-            f"Uptime: {svc.getFormattedUptime() if svc else '-'}",
-            f"FGS timeouts: {svc.getTimeoutCount() if svc else 0}",
-            f"Unexpected stops: {svc.getUnexpectedKillCount() if svc else 0}",
-            f"Module errors: {len(self._module_errors)}",
-        ]
-        for mid, err in self._module_errors.items():
-            lines.append(f"  • {mid}: {err[:80]}")
 
-        sheet = M3SheetBuilder(self, act, tr("btn_diag"), "ETG 13.4.6 • Android Runtime")
-        sheet.new_group().add_info("Состояние" if ru else "Status", "\n".join(lines))
-        if not doze and bridge and app_ctx:
-            sheet.add_action(
-                "Открыть настройки батареи" if ru else "Open battery settings",
-                "Поставь exteraGram → «Не экономить»" if ru else "Set exteraGram to Unrestricted",
-                on_click=lambda: bridge.openBatteryOptimizationSettings(app_ctx),
-                accent=True,
+        def _live_lines():
+            doze = bool(bridge.isIgnoringBatteryOptimizations(app_ctx)) if (bridge and app_ctx) else False
+            eng = bool(svc.isEngineRunning()) if svc else False
+            up = str(svc.getFormattedUptime()) if svc else "—"
+            ping_age = int(svc.getLastPingAgeSec()) if svc else -1
+            ad = int(dl.getActiveDownloadCount()) if dl else 0
+            to = int(svc.getTimeoutCount()) if svc else 0
+            kl = int(svc.getUnexpectedKillCount()) if svc else 0
+            return (
+                f"Loader: v{PLUGIN_VERSION} (@ylway)\n"
+                f"Tweaks: {len(self._loaded_mods)} installed • {len(self._module_errors)} errors\n"
+                f"Doze whitelist: {'OK' if doze else 'NO (restricted!)'}\n"
+                f"Background engine: {'ON' if eng else 'OFF'}\n"
+                f"Uptime: {up}\n"
+                f"Last ping: {f'{ping_age}s ago' if ping_age >= 0 else '—'}\n"
+                f"Active downloads: {ad}\n"
+                f"FGS timeouts / kills: {to} / {kl}"
             )
-        sheet.show()
 
-    def _open_github_sheet(self):
-        frag = get_last_fragment()
-        act = frag.getParentActivity() if frag else None
-        if act is None:
-            return
-        ru = get_lang() == "ru"
-        sheet = M3SheetBuilder(self, act, tr("gh_title"), "Локальный режим + опциональный GitHub каталог" if ru else "Local-first + optional GitHub catalog")
-        sheet.new_group()
-        sheet.add_selector("gh_mode", tr("gh_mode"), tr("gh_mode_opts"), default=0)
-        sheet.add_input("gh_owner", tr("gh_repo_owner"), "Например: your-github-nick" if ru else "Your GitHub username", default="")
-        sheet.add_input("gh_repo", tr("gh_repo_name"), default="ylwayTweaks")
-
-        def _check():
-            owner = self.config.get_str("gh_owner", "")
-            repo = self.config.get_str("gh_repo", "ylwayTweaks")
-            branch = self.config.get_str("gh_branch", "main")
-            if not owner:
-                BulletinHelper.show_info(tr("gh_not_configured"), get_last_fragment())
-                return
-            def _bg():
-                try:
-                    res = check_for_updates(owner, repo, branch)
-                    msg = tr("gh_update_found", ver=res["remote_version"]) if res["has_update"] else tr("gh_up_to_date", ver=res["local_version"])
-                    run_on_ui_thread(lambda: BulletinHelper.show_success(msg, get_last_fragment()))
-                except Exception as e:
-                    run_on_ui_thread(lambda: BulletinHelper.show_error(tr("gh_err", err=str(e)[:60]), get_last_fragment()))
-            threading.Thread(target=_bg, daemon=True).start()
-
-        sheet.new_group().add_action(tr("gh_check_btn"), on_click=_check, accent=True)
+        doze_now = bool(bridge.isIgnoringBatteryOptimizations(app_ctx)) if (bridge and app_ctx) else False
+        sheet = M3SheetBuilder(self, act, tr("status_title"), tr("status_sub"))
+        sheet.new_group().add_info("", "", live_body_fn=_live_lines)
+        if not doze_now and bridge and app_ctx:
+            sheet.new_group().add_action(
+                tr("btn_battery"),
+                "Set exteraGram → Unrestricted",
+                on_click=lambda: bridge.openBatteryOptimizationSettings(app_ctx),
+                badge="Doze!",
+                danger=True,
+            )
         sheet.show()
 
     def _backup_settings(self):
         try:
             d = self.config.get_data_dir()
             ts = time.strftime("%Y%m%d_%H%M%S")
-            out = os.path.join(d, f"yiway_settings_{ts}.json")
+            out = os.path.join(d, f"ylway_backup_{ts}.json")
+            payload = self.config.dump_all()
+            payload["_installed"] = load_installed(self.config.get_store_dir())
             with open(out, "w", encoding="utf-8") as f:
-                json.dump(self.config.dump_all(), f, ensure_ascii=False, indent=2)
-            BulletinHelper.show_success(tr("export_done", path=os.path.basename(out)), get_last_fragment())
+                json.dump(payload, f, ensure_ascii=False, indent=2)
+            BulletinHelper.show_success(tr("backup_created", path=os.path.basename(out)), get_last_fragment())
         except Exception as e:
             BulletinHelper.show_error(str(e), get_last_fragment())
+
+    def _restore_settings(self):
+        frag = get_last_fragment()
+        act = frag.getParentActivity() if frag else None
+        if act is None:
+            return
+        d = self.config.get_data_dir()
+        files = sorted(
+            (f for f in os.listdir(d) if f.endswith(".json") and ("backup" in f or "settings" in f)),
+            reverse=True,
+        )
+        if not files:
+            BulletinHelper.show_info(tr("backup_none"), frag)
+            return
+
+        from android.app import AlertDialog as AndroidAlertDialog
+        from android.content import DialogInterface
+
+        class _Pick(dynamic_proxy(DialogInterface.OnClickListener)):
+            def onClick(inner_self, dlg, which):
+                fp = os.path.join(d, files[int(which)])
+                try:
+                    with open(fp, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                    n = self.config.load_all(data)
+                    self._sync_lang()
+                    BulletinHelper.show_success(tr("backup_restored", n=n, path=os.path.basename(fp)), get_last_fragment())
+                    self._reload_ui()
+                except Exception as e:
+                    BulletinHelper.show_error(str(e), get_last_fragment())
+
+        b = AndroidAlertDialog.Builder(act)
+        b.setTitle(tr("btn_restore"))
+        listener = _Pick()
+        _PROXY_KEEP.append(listener)
+        b.setItems(jarray("java.lang.CharSequence")(files), listener)
+        b.setNegativeButton(tr("cancel"), None)
+        b.show()
 
     def _reset_settings(self):
         frag = get_last_fragment()
@@ -401,48 +728,343 @@ class YiwayTweaksPlugin(BasePlugin):
         if act is None:
             return
         b = AlertDialogBuilder(act)
-        b.set_title(tr("btn_reset"))
-        b.set_message("Сбросить все настройки ylwayTweaks по умолчанию?" if get_lang() == "ru" else "Reset all ylwayTweaks settings?")
-        b.set_positive_button(tr("ok"), lambda d, _w: (
+        b.setTitle(tr("btn_reset"))
+        b.setMessage(tr("reset_confirm"))
+        b.setPositiveButton(tr("ok"), lambda d, _w: (
             self.config.reset_all(),
-            BulletinHelper.show_success(tr("reset_done"), frag),
+            self._sync_lang(),
+            BulletinHelper.show_success(tr("reset_done"), get_last_fragment()),
             self._reload_ui(),
             d.dismiss(),
         ))
-        b.set_negative_button(tr("cancel"), lambda d, _w: d.dismiss())
+        b.setNegativeButton(tr("cancel"), lambda d, _w: d.dismiss())
         b.show()
 
-    def _reload_ui(self):
-        try:
-            PluginsController.getInstance().loadPluginSettings(PLUGIN_ID)
-        except Exception:
-            pass
+    def _switch_tab(self, idx: int):
+        idx = int(idx)
+        if idx == self._current_tab:
+            return
+        self._current_tab = idx
+        if idx == 1 and not load_cached_catalog(self.config.get_store_dir()).get("tweaks"):
+            self._refresh_catalog(notify=False)
+        self._reload_ui()
+
+    def _make_installed_card(self, tid: str, meta: dict, cat_map: dict, pos: int, total: int):
+        def _create(ctx, _rp, _ad, _lv):
+            outer = FrameLayout(ctx)
+            outer.setPadding(_dp(12), _dp(2 if pos > 0 else 1), _dp(12), _dp(2 if pos < total - 1 else 4))
+
+            card = LinearLayout(ctx)
+            card.setOrientation(LinearLayout.HORIZONTAL)
+            card.setGravity(Gravity.CENTER_VERTICAL)
+            card.setPadding(_dp(16), _dp(13), _dp(14), _dp(13))
+            card.setClickable(True)
+            apply_card_shape(self, card, pos, total, ripple=True)
+            apply_press_scale(self, card)
+
+            col = LinearLayout(ctx)
+            col.setOrientation(LinearLayout.VERTICAL)
+
+            trow = LinearLayout(ctx)
+            trow.setOrientation(LinearLayout.HORIZONTAL)
+            trow.setGravity(Gravity.CENTER_VERTICAL)
+
+            tv = TextView(ctx)
+            tv.setText(self._tweak_title(meta))
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5)
+            tv.setTypeface(Typeface.DEFAULT_BOLD)
+            tv.setTextColor(text_primary())
+            tv.setSingleLine(True)
+            tv.setEllipsize(TextUtils.TruncateAt.END)
+            trow.addView(tv, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+
+            ver = str(meta.get("version", "0.1"))
+            vbadge = make_pill_badge(ctx, f"v{ver}", alpha_color(text_secondary(), 0x22), text_secondary())
+            lp_v = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+            lp_v.leftMargin = _dp(6)
+            trow.addView(vbadge, lp_v)
+
+            pair = self._loaded_mods.get(tid)
+            if pair is not None:
+                try:
+                    sb = pair[0].get_status_badge(pair[1]) or ""
+                    if sb:
+                        warn = "!" in sb or "Doze" in sb or "Err" in sb
+                        bc = _i32(0xFFFF7043) if warn else accent_color()
+                        bv = make_pill_badge(ctx, sb, alpha_color(bc, 0x26), bc)
+                        lp_b = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+                        lp_b.leftMargin = _dp(5)
+                        trow.addView(bv, lp_b)
+                except Exception:
+                    pass
+
+            col.addView(trow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+            dv = TextView(ctx)
+            dv.setText(self._tweak_desc(meta))
+            dv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.4)
+            dv.setTextColor(text_secondary())
+            dv.setMaxLines(2)
+            dv.setEllipsize(TextUtils.TruncateAt.END)
+            lp_d = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+            lp_d.topMargin = _dp(2.5)
+            col.addView(dv, lp_d)
+
+            cat_entry = cat_map.get(tid)
+            if cat_entry and is_newer_version(str(cat_entry.get("version", "0")), ver):
+                rv = str(cat_entry.get("version"))
+                urow = LinearLayout(ctx)
+                urow.setOrientation(LinearLayout.HORIZONTAL)
+                ubtn = make_pill_button(
+                    self, ctx, "…" if tid in self._busy_ids else tr("btn_update", ver=f"v{rv}"),
+                    filled=True, on_tap=lambda e=cat_entry: self._install_or_update(e, is_update=True),
+                )
+                urow.addView(ubtn, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                lp_u = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+                lp_u.topMargin = _dp(8)
+                col.addView(urow, lp_u)
+
+            lp_c = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0)
+            lp_c.rightMargin = _dp(12)
+            card.addView(col, lp_c)
+
+            enabled = self.config.get_bool(pair[0].ENABLED_KEY, True) if pair else False
+            sw = make_switch_view(self, ctx, enabled, lambda checked, t=tid: self._toggle_module(t, checked))
+            card.addView(sw)
+            card.setOnClickListener(make_click(lambda _v, t=tid, m=meta: self._open_tweak_sheet(t, m)))
+            outer.addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            outer.setLayoutParams(LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            return outer
+
+        return make_custom_row(_create)
+
+    def _make_catalog_card(self, entry: dict, installed: dict, pos: int, total: int):
+        tid = str(entry.get("id", ""))
+        rver = str(entry.get("version", "0.1"))
+        inst_meta = installed.get(tid)
+        has_upd = bool(inst_meta and is_newer_version(rver, str(inst_meta.get("version", "0"))))
+        busy = tid in self._busy_ids
+
+        def _create(ctx, _rp, _ad, _lv):
+            outer = FrameLayout(ctx)
+            outer.setPadding(_dp(12), _dp(2 if pos > 0 else 1), _dp(12), _dp(2 if pos < total - 1 else 4))
+
+            card = LinearLayout(ctx)
+            card.setOrientation(LinearLayout.HORIZONTAL)
+            card.setGravity(Gravity.CENTER_VERTICAL)
+            card.setPadding(_dp(16), _dp(13), _dp(14), _dp(13))
+            apply_card_shape(self, card, pos, total, ripple=False)
+
+            col = LinearLayout(ctx)
+            col.setOrientation(LinearLayout.VERTICAL)
+
+            trow = LinearLayout(ctx)
+            trow.setOrientation(LinearLayout.HORIZONTAL)
+            trow.setGravity(Gravity.CENTER_VERTICAL)
+            tv = TextView(ctx)
+            tv.setText(self._tweak_title(entry))
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5)
+            tv.setTypeface(Typeface.DEFAULT_BOLD)
+            tv.setTextColor(text_primary())
+            trow.addView(tv, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            vb = make_pill_badge(ctx, f"v{rver}", alpha_color(accent_color(), 0x22), accent_color())
+            lp_v = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+            lp_v.leftMargin = _dp(6)
+            trow.addView(vb, lp_v)
+            col.addView(trow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+            dv = TextView(ctx)
+            dv.setText(self._tweak_desc(entry))
+            dv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.4)
+            dv.setTextColor(text_secondary())
+            dv.setMaxLines(2)
+            dv.setEllipsize(TextUtils.TruncateAt.END)
+            lp_d = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+            lp_d.topMargin = _dp(2.5)
+            col.addView(dv, lp_d)
+
+            lp_c = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0)
+            lp_c.rightMargin = _dp(10)
+            card.addView(col, lp_c)
+
+            if busy:
+                btn = make_pill_button(self, ctx, "…", filled=False, on_tap=lambda: None)
+            elif has_upd:
+                btn = make_pill_button(self, ctx, tr("btn_update", ver=f"v{rver}"), filled=True, on_tap=lambda e=entry: self._install_or_update(e, True))
+            elif inst_meta is not None:
+                btn = make_pill_button(self, ctx, tr("btn_uninstall"), filled=False, danger=True, on_tap=lambda t=tid, m=inst_meta: self._confirm_uninstall(t, m))
+            else:
+                btn = make_pill_button(self, ctx, tr("btn_install"), filled=True, on_tap=lambda e=entry: self._install_or_update(e, False))
+            card.addView(btn, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            outer.addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            outer.setLayoutParams(LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            return outer
+
+        return make_custom_row(_create)
+
+    def _make_action_card(self, title: str, sub: str, on_tap, pos: int, total: int, accent: bool = False, danger: bool = False, badge: str = ""):
+        def _create(ctx, _rp, _ad, _lv):
+            outer = FrameLayout(ctx)
+            outer.setPadding(_dp(12), _dp(2 if pos > 0 else 1), _dp(12), _dp(2 if pos < total - 1 else 4))
+            row = LinearLayout(ctx)
+            row.setOrientation(LinearLayout.HORIZONTAL)
+            row.setGravity(Gravity.CENTER_VERTICAL)
+            row.setPadding(_dp(16), _dp(14), _dp(16), _dp(14))
+            apply_card_shape(self, row, pos, total, ripple=True)
+            apply_press_scale(self, row)
+
+            col = LinearLayout(ctx)
+            col.setOrientation(LinearLayout.VERTICAL)
+            tv = TextView(ctx)
+            tv.setText(title)
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.2)
+            tv.setTypeface(Typeface.DEFAULT_BOLD)
+            tv.setTextColor(_i32(0xFFEF5350) if danger else (accent_color() if accent else text_primary()))
+            col.addView(tv, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            if sub:
+                sv = TextView(ctx)
+                sv.setText(sub)
+                sv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.2)
+                sv.setTextColor(text_secondary())
+                lp_s = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+                lp_s.topMargin = _dp(2)
+                col.addView(sv, lp_s)
+            row.addView(col, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0))
+
+            if badge:
+                bc = _i32(0xFFEF5350) if danger else accent_color()
+                row.addView(make_pill_badge(ctx, badge, alpha_color(bc, 0x26), bc))
+            else:
+                ch = TextView(ctx)
+                ch.setText("›")
+                ch.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20)
+                ch.setTextColor(text_secondary())
+                row.addView(ch)
+            row.setClickable(True)
+            row.setOnClickListener(make_click(lambda _v: on_tap()))
+            outer.addView(row, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            outer.setLayoutParams(LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            return outer
+
+        return make_custom_row(_create)
 
     def create_settings(self):
-        on_n = sum(1 for m in ALL_MODULES if self.config.get_bool(m.ENABLED_KEY))
+        self._sync_lang()
+        store_dir = self.config.get_store_dir()
+        installed = load_installed(store_dir)
+        cat = load_cached_catalog(store_dir)
+        cat_tweaks = cat.get("tweaks") or []
+        cat_map = {str(e.get("id", "")): e for e in cat_tweaks}
+
+        active_n = sum(
+            1 for tid, (mod, _mc) in self._loaded_mods.items()
+            if self.config.get_bool(mod.ENABLED_KEY, True)
+        )
+
         items = [
-            make_hero_card(self, on_n, len(ALL_MODULES), PLUGIN_VERSION),
-            make_quick_actions_row(self, [
-                (tr("btn_diag"), self._open_diagnostics),
-                (tr("btn_github"), self._open_github_sheet),
-                (tr("btn_backup"), self._backup_settings),
-                ("Сброс" if get_lang() == "ru" else "Reset", self._reset_settings),
-            ]),
+            make_hero_header(
+                self, PLUGIN_VERSION, len(installed), active_n,
+                on_menu_fallback=(None if self._header_hook_ok else self._show_overflow_menu),
+            ),
+            make_nav_bar(
+                self,
+                [tr("tab_installed"), tr("tab_catalog"), tr("tab_settings")],
+                self._current_tab,
+                self._switch_tab,
+            ),
         ]
 
-        sections = [
-            ("bg", tr("sec_bg")),
-            ("ui", tr("sec_ui")),
-            ("tools", tr("sec_tools")),
-        ]
-        for sec_id, sec_title in sections:
-            mods = [m for m in ALL_MODULES if m.SECTION == sec_id]
-            if not mods:
-                continue
-            items.append(make_section_header(sec_title))
-            total = len(mods)
-            for idx, m in enumerate(mods):
-                items.append(make_tweak_card(self, m, idx, total, self._toggle_module, self._open_module_sheet))
+        # ---- TAB 0: INSTALLED ----
+        if self._current_tab == 0:
+            if not installed:
+                items.append(self._make_action_card(
+                    tr("empty_installed_title"),
+                    tr("empty_installed_desc"),
+                    lambda: self._switch_tab(1),
+                    0, 1, accent=True, badge=tr("btn_open_catalog"),
+                ))
+            else:
+                for sec_id, sec_key in (("bg", "sec_bg"), ("ui", "sec_ui"), ("tools", "sec_tools")):
+                    group = [(t, m) for t, m in installed.items() if m.get("section", "tools") == sec_id]
+                    if not group:
+                        continue
+                    items.append(make_section_header(tr(sec_key)))
+                    n = len(group)
+                    for i, (t, m) in enumerate(group):
+                        items.append(self._make_installed_card(t, m, cat_map, i, n))
+
+        # ---- TAB 1: CATALOG ----
+        elif self._current_tab == 1:
+            upd = check_updates_summary(store_dir, cat) if cat else {"loader_has_update": False}
+            if upd.get("loader_has_update"):
+                rv = upd["loader_remote"]
+                items.append(self._make_action_card(
+                    tr("loader_update_title", ver=rv),
+                    tr("loader_update_desc", cur=PLUGIN_VERSION),
+                    lambda u=upd["loader_url"]: self._open_url(u),
+                    0, 1, accent=True, badge=f"v{rv}",
+                ))
+            items.append(self._make_action_card(
+                tr("btn_refresh"),
+                f"github.com/{self._gh_coords()[0]}/{self._gh_coords()[1]}",
+                lambda: self._refresh_catalog(notify=True),
+                0, 1, accent=True,
+                badge="…" if self._catalog_fetching else f"{len(cat_tweaks)}",
+            ))
+            if not cat_tweaks:
+                items.append(self._make_action_card(
+                    tr("catalog_loading") if self._catalog_fetching else tr("catalog_empty"),
+                    "",
+                    lambda: self._refresh_catalog(notify=True),
+                    0, 1,
+                ))
+            else:
+                for sec_id, sec_key in (("bg", "sec_bg"), ("ui", "sec_ui"), ("tools", "sec_tools")):
+                    group = [e for e in cat_tweaks if e.get("section", "tools") == sec_id]
+                    if not group:
+                        continue
+                    items.append(make_section_header(tr(sec_key)))
+                    n = len(group)
+                    for i, e in enumerate(group):
+                        items.append(self._make_catalog_card(e, installed, i, n))
+
+        # ---- TAB 2: SETTINGS ----
+        else:
+            o, r, b = self._gh_coords()
+            items.append(make_section_header(tr("set_lang_group")))
+            items.append(self._make_action_card(
+                tr("set_lang_title"),
+                "System (Русский)" if get_lang_mode() == "sys" else "English",
+                self._toggle_language,
+                0, 1, badge=("RU" if get_lang() == "ru" else "EN"),
+            ))
+            items.append(make_section_header(tr("set_store_group")))
+            items.append(self._make_action_card(
+                tr("set_check_all"), f"{o}/{r} ({b})",
+                lambda: self._refresh_catalog(notify=True), 0, 2, accent=True,
+            ))
+            items.append(self._make_action_card(
+                tr("menu_open_github"), f"https://github.com/{o}/{r}",
+                lambda: self._open_url(f"https://github.com/{o}/{r}"), 1, 2,
+            ))
+            items.append(make_section_header(tr("set_backup_group")))
+            items.append(self._make_action_card(
+                tr("btn_backup"), "Save settings & installed list (JSON)",
+                self._backup_settings, 0, 2,
+            ))
+            items.append(self._make_action_card(
+                tr("btn_restore"), "Restore saved backup (JSON)",
+                self._restore_settings, 1, 2,
+            ))
+            items.append(make_section_header(tr("set_danger_group")))
+            items.append(self._make_action_card(
+                tr("menu_status"), tr("status_sub"),
+                self._open_status_sheet, 0, 2,
+            ))
+            items.append(self._make_action_card(
+                tr("btn_reset"), "",
+                self._reset_settings, 1, 2, danger=True,
+            ))
 
         return items
 

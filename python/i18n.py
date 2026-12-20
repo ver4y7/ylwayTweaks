@@ -1,13 +1,25 @@
 # -*- coding: utf-8 -*-
 """
-Localization bridge for ylwayTweaks.
-Uses exteraGram's LocaleController current language with clean fallback.
-Brand name 'ylwayTweaks' and author '@ylway' stay untouched in all locales.
+Localization bridge for ylwayTweaks (v0.1).
+Default mode is English ('en').
+When translated ('sys'), uses exteraGram / system language (currently Russian / English).
+Proper nouns stay English in ALL locales: ylwayTweaks, @ylway, exteraGram, Cherrygram, Custom, Epic.
 """
 from java.util import Locale
 
+_lang_mode_override = ["en"]
 
-def get_lang() -> str:
+
+def set_lang_mode(mode: str):
+    """mode = 'en' (English default) or 'sys' (system/exteraGram language)."""
+    _lang_mode_override[0] = "sys" if str(mode) == "sys" else "en"
+
+
+def get_lang_mode() -> str:
+    return _lang_mode_override[0]
+
+
+def _detect_system_lang() -> str:
     try:
         from org.telegram.messenger import LocaleController
         info = LocaleController.getInstance().getCurrentLocaleInfo()
@@ -27,191 +39,278 @@ def get_lang() -> str:
     return "en"
 
 
+def get_lang() -> str:
+    if _lang_mode_override[0] == "sys":
+        return _detect_system_lang()
+    return "en"
+
+
 STRINGS = {
+    "en": {
+        "brand_sub": "v{ver} • {installed} installed • {active} active",
+        "tab_installed": "Installed",
+        "tab_catalog": "Catalog",
+        "tab_settings": "Settings",
+        "sec_bg": "Background & Performance",
+        "sec_ui": "UI & Badges",
+        "sec_tools": "Tools & Security",
+
+        # Menu / Actions
+        "menu_translate": "Translate (System language)",
+        "menu_english": "Switch to English",
+        "menu_check_updates": "Check updates",
+        "menu_status": "Live Status",
+        "menu_open_github": "Open GitHub",
+        "btn_install": "Install",
+        "btn_update": "Update {ver}",
+        "btn_uninstall": "Remove",
+        "btn_installed": "Installed",
+        "btn_open_catalog": "Open Catalog",
+        "btn_refresh": "Refresh Catalog",
+        "btn_restore": "Restore backup",
+        "btn_backup": "Create backup",
+        "btn_reset": "Reset all settings",
+        "btn_battery": "Battery settings",
+        "btn_cancel": "Cancel",
+
+        # Empty / Store states
+        "empty_installed_title": "No tweaks installed yet",
+        "empty_installed_desc": "Open Catalog to download tweaks from github.com/ver4y7/ylwayTweaks.",
+        "catalog_loading": "Loading catalog from GitHub…",
+        "catalog_empty": "Catalog cache is empty. Tap Refresh Catalog to load from GitHub.",
+        "catalog_updated": "Catalog updated ({n} tweaks)",
+        "loader_update_title": "Loader update available: v{ver}",
+        "loader_update_desc": "Tap to open GitHub Releases (current: v{cur}).",
+        "tweak_installed": "Installed {name} v{ver}",
+        "tweak_updated": "Updated {name} to v{ver}",
+        "tweak_removed": "Removed {name}",
+        "tweak_err": "{name}: {err}",
+        "confirm_remove_title": "Remove {name}?",
+        "confirm_remove_msg": "Unload and delete {name} from this device? You can reinstall it anytime from Catalog.",
+        "backup_created": "Backup saved: {path}",
+        "backup_restored": "Restored {n} settings from {path}",
+        "backup_none": "No backups found yet.",
+
+        # General
+        "saved": "Saved",
+        "applied": "Applied",
+        "error_mod": "Tweak {name} error: {err}",
+        "close": "Close",
+        "ok": "OK",
+        "cancel": "Cancel",
+        "enable_tweak": "Enable tweak",
+        "reset_done": "Settings reset",
+        "reset_confirm": "Reset all ylwayTweaks loader and tweak settings to defaults?",
+        "status_title": "Live Status",
+        "status_sub": "Updates every second • exteraGram 13.4.6",
+
+        # Settings tab
+        "set_lang_group": "Language",
+        "set_lang_title": "Interface language",
+        "set_lang_opts": ["English", "System language"],
+        "set_store_group": "GitHub Store",
+        "set_owner": "GitHub owner",
+        "set_repo": "Repository",
+        "set_branch": "Branch",
+        "set_check_all": "Check for updates",
+        "set_backup_group": "Backup & Restore",
+        "set_danger_group": "Maintenance",
+
+        # Tweak names & descriptions (English defaults!)
+        "t_background_title": "Background",
+        "t_background_desc": "Unified Async keep-alive, Foreground Service & plugin hibernation",
+        "t_download_title": "Download",
+        "t_download_desc": "Keeps active downloads running when leaving chats or minimizing",
+        "t_badge_title": "Badge",
+        "t_badge_desc": "Cherrygram badges, Epic tiers, $50 custom badges & 3D showcase",
+        "t_photo_title": "Photo",
+        "t_photo_desc": "HiRez HD 4080px + Google Photo Picker in attachment menu",
+        "t_pill_title": "Pill",
+        "t_pill_desc": "Moves Pill Stack from search bar into the main header",
+        "t_marquee_title": "Marquee",
+        "t_marquee_desc": "Smooth scrolling text for long titles and profile names",
+        "t_tdesktop_title": "TDesktop",
+        "t_tdesktop_desc": "TDesktop-style last seen (with native ETG 13.4.6 toggle)",
+        "t_zwy_title": "Zwy Tweaks",
+        "t_zwy_desc": "CompactPlugins + Material 3 settings list (zero ZwyLib)",
+        "t_export_title": "Plugin Export",
+        "t_export_desc": "Export & import .plugin, .elyx, .eaf and .ylwaypkg bundles",
+        "t_shortcuts_title": "Shortcuts",
+        "t_shortcuts_desc": "Home screen shortcuts for plugins and their settings",
+        "t_stickers_title": "Anonymous Stickers",
+        "t_stickers_desc": "Sends stickers without linking to the source sticker pack",
+        "t_names_title": "Local Names",
+        "t_names_desc": "Custom local display names for contacts, groups & channels",
+        "t_messages_title": "Message Editor",
+        "t_messages_desc": "Local message editing, timestamps & local deletion",
+        "t_security_title": "Security",
+        "t_security_desc": "Phishing & tracker protection (lazy mmap index / Lite mode)",
+
+        # Badge sheet strings (brand/tier words always English!)
+        "cb_arrow_label": "Arrow",
+        "cb_custom_label": "Custom",
+        "cb_etg_dev_label": "Dev",
+        "cb_cherry_std_label": "Standard",
+        "cb_cherry_epic_label": "Epic",
+        "cb_cherry_dev_label": "Dev",
+        "cb_supports_both": "{name} supports:\nexteraGram & Cherrygram",
+        "cb_supports_cherry": "{name} supports:\nCherrygram",
+        "cb_supports_etg": "{name} supports:\nexteraGram",
+        "cb_perks_btn": "Supporters receive",
+        "cb_how_to_get": "How to get",
+        "cb_donate": "Donate",
+        "cb_details": "Details",
+        "cb_perks_body": (
+            "exteraGram\n"
+            "• Arrow badge next to your name (#{etg_num})\n"
+            "• Supports exteraGram development\n\n"
+            "Cherrygram\n"
+            "• {cherry_tier} badge (#{cherry_num})\n"
+            "• Cherrygram donor perks"
+        ),
+        "cb_howto_body": (
+            "Custom exteraGram badge is granted for supporting $50+.\n"
+            "Cherrygram Epic badge is granted for Cherrygram marketplace support.\n"
+            "Both badges stay visible together without hiding custom icons."
+        ),
+        "cb_howto_custom_only": (
+            "Custom exteraGram badge is granted for supporting $50+.\n"
+            "Supporters can pick any animated emoji and caption."
+        ),
+        "gh_up_to_date": "Up to date (v{ver})",
+        "gh_update_found": "Updates available: {n}",
+        "gh_err": "GitHub error: {err}",
+    },
     "ru": {
-        "brand_sub": "Версия {ver} • Включено твиков: {on}/{total} • ETG 13.4.6",
-        "btn_diag": "Статус",
-        "btn_github": "GitHub",
-        "btn_backup": "Бэкап",
-        "btn_reset": "Сбросить настройки",
+        "brand_sub": "v{ver} • Установлено: {installed} • Активно: {active}",
+        "tab_installed": "Установленные",
+        "tab_catalog": "Каталог",
+        "tab_settings": "Настройки",
         "sec_bg": "Фон и производительность",
         "sec_ui": "Интерфейс и значки",
         "sec_tools": "Инструменты и защита",
+
+        "menu_translate": "Перевести (язык системы)",
+        "menu_english": "English (оригинал)",
+        "menu_check_updates": "Проверить обновления",
+        "menu_status": "Живой статус",
+        "menu_open_github": "Открыть GitHub",
+        "btn_install": "Скачать",
+        "btn_update": "Обновить {ver}",
+        "btn_uninstall": "Удалить",
+        "btn_installed": "Установлен",
+        "btn_open_catalog": "Открыть каталог",
+        "btn_refresh": "Обновить каталог",
+        "btn_restore": "Восстановить бэкап",
+        "btn_backup": "Создать бэкап",
+        "btn_reset": "Сбросить все настройки",
+        "btn_battery": "Настройки батареи",
+        "btn_cancel": "Отмена",
+
+        "empty_installed_title": "Твики пока не установлены",
+        "empty_installed_desc": "Открой «Каталог», чтобы скачать твики с github.com/ver4y7/ylwayTweaks.",
+        "catalog_loading": "Загрузка каталога с GitHub…",
+        "catalog_empty": "Кэш каталога пуст. Нажми «Обновить каталог».",
+        "catalog_updated": "Каталог обновлён (твиков: {n})",
+        "loader_update_title": "Доступно обновление лоадера: v{ver}",
+        "loader_update_desc": "Нажми, чтобы открыть GitHub Releases (сейчас: v{cur}).",
+        "tweak_installed": "Установлен {name} v{ver}",
+        "tweak_updated": "Обновлён {name} до v{ver}",
+        "tweak_removed": "Удалён {name}",
+        "tweak_err": "{name}: {err}",
+        "confirm_remove_title": "Удалить {name}?",
+        "confirm_remove_msg": "Выгрузить и удалить {name} с телефона? Его можно в любой момент снова скачать из каталога.",
+        "backup_created": "Бэкап сохранён: {path}",
+        "backup_restored": "Восстановлено настроек ({n}) из {path}",
+        "backup_none": "Бэкапов пока нет.",
+
         "saved": "Сохранено",
-        "applied": "Применено мгновенно",
-        "error_mod": "Ошибка твика {name}: {err}",
+        "applied": "Применено",
+        "error_mod": "Ошибка {name}: {err}",
         "close": "Закрыть",
         "ok": "ОК",
         "cancel": "Отмена",
-        "open_settings": "Открыть настройки",
-        "export_done": "Экспортировано: {path}",
+        "enable_tweak": "Включить твик",
         "reset_done": "Настройки сброшены",
-        "restart_hint": "Перезапусти exteraGram для полного применения хука",
+        "reset_confirm": "Сбросить все настройки ylwayTweaks и твиков по умолчанию?",
+        "status_title": "Живой статус",
+        "status_sub": "Обновление каждую секунду • exteraGram 13.4.6",
 
-        # Tweak cards (title + description)
-        "t_async_title": "Async (Фоновый движок)",
-        "t_async_desc": "Не даёт системе и Doze рвать сокеты, умная очистка RAM без System.gc()",
-        "t_dkta_title": "Don't kill the download",
-        "t_dkta_desc": "Не отменяет загрузку файлов при выходе из чата и сворачивании",
-        "t_fservice_title": "Foreground Service",
-        "t_fservice_desc": "Удержание процесса уведомлением на Android 8–16, аптайм и стоп загрузок",
-        "t_exterium_title": "Exterium Reborn",
-        "t_exterium_desc": "Безопасная гибернация плагинов в фоне с защитой от крашей",
-        "t_cherry_title": "Cherry Badges",
-        "t_cherry_desc": "Значки Cherrygram + уровни, 3D-окно, кастом $50 бейджи и счётчик в профиле",
-        "t_export_title": "Плагин экспорт",
-        "t_export_desc": "Экспорт/импорт .plugin, .elyx и .eaf вместе с настройками и данными папок",
-        "t_shortcuts_title": "Ярлыки",
-        "t_shortcuts_desc": "Быстрые ярлыки на рабочий стол для плагинов и их функций",
-        "t_anon_title": "Анонимус стикерс",
-        "t_anon_desc": "Отправка стикеров без привязки к исходному стикерпаку",
-        "t_marquee_title": "Эффект marquee",
-        "t_marquee_desc": "Плавная бегущая строка для длинных заголовков и имён",
+        "set_lang_group": "Язык",
+        "set_lang_title": "Язык интерфейса",
+        "set_lang_opts": ["English", "Язык системы"],
+        "set_store_group": "GitHub Store",
+        "set_owner": "Владелец GitHub",
+        "set_repo": "Репозиторий",
+        "set_branch": "Ветка",
+        "set_check_all": "Проверить обновления",
+        "set_backup_group": "Бэкап и восстановление",
+        "set_danger_group": "Обслуживание",
+
+        # Translated Russian names (proper brands stay English!)
+        "t_background_title": "Фон",
+        "t_background_desc": "Объединяет Async, Foreground Service и гибернацию плагинов",
+        "t_download_title": "Загрузка",
+        "t_download_desc": "Не отменяет активные загрузки при выходе из чата и сворачивании",
+        "t_badge_title": "Значок",
+        "t_badge_desc": "Значки Cherrygram, Epic-уровни, Custom $50 бейджи и 3D-окно",
         "t_photo_title": "Фото",
-        "t_photo_desc": "HiRez HD 4080px + Google Photo Picker в меню вложений (ленивая загрузка)",
-        "t_local_name_title": "Локал нейм",
-        "t_local_name_desc": "Локальные имена контактов, групп и каналов (только на твоём устройстве)",
-        "t_msg_editor_title": "МСГ эдитор",
-        "t_msg_editor_desc": "Локальное редактирование текста, времени и удаление сообщений",
-        "t_pill_title": "Пилл",
-        "t_pill_desc": "Перенос Pill Stack из строки поиска в шапку главного экрана",
-        "t_tdesktop_title": "ТDesktop",
-        "t_tdesktop_desc": "Время захода в стиле TDesktop (плюс встроенный тумблер ETG 13.4.6)",
-        "t_zwy_title": "Zwy Tweaks",
-        "t_zwy_desc": "CompactPlugins + Material 3 список настроек без зависимости от ZwyLib",
-        "t_link_guard_title": "Link Guard",
-        "t_link_guard_desc": "Проверка ссылок на фишинг и трекеры (ленивый mmap-индекс / Блум-фильтр)",
+        "t_photo_desc": "HiRez HD 4080px + Google Photo Picker в меню вложений",
+        "t_pill_title": "Таблетка",
+        "t_pill_desc": "Перенос Pill Stack из поиска в шапку главного экрана",
+        "t_marquee_title": "Бегущая строка",
+        "t_marquee_desc": "Плавная прокрутка длинных заголовков и имён",
+        "t_tdesktop_title": "TDesktop",
+        "t_tdesktop_desc": "Время захода в стиле TDesktop (плюс встроенный тумблер ETG)",
+        "t_zwy_title": "Zwy Твики",
+        "t_zwy_desc": "CompactPlugins + Material 3 список настроек без ZwyLib",
+        "t_export_title": "Экспорт плагинов",
+        "t_export_desc": "Экспорт и импорт .plugin, .elyx, .eaf и .ylwaypkg архивов",
+        "t_shortcuts_title": "Ярлыки",
+        "t_shortcuts_desc": "Ярлыки на рабочий стол для плагинов и их настроек",
+        "t_stickers_title": "Анонимные стикеры",
+        "t_stickers_desc": "Отправка стикеров без привязки к исходному стикерпаку",
+        "t_names_title": "Локальные имена",
+        "t_names_desc": "Локальные имена контактов, групп и каналов",
+        "t_messages_title": "Редактор сообщений",
+        "t_messages_desc": "Локальное изменение текста, времени и удаление сообщений",
+        "t_security_title": "Безопасность",
+        "t_security_desc": "Защита от фишинга и трекеров (ленивый mmap-индекс / Lite)",
 
-        # Cherry Badges sheet strings
+        # Badge sheet strings: Custom, Epic, exteraGram & Cherrygram stay English per spec!
         "cb_arrow_label": "Стрелка",
-        "cb_cherry_label": "Вишня",
-        "cb_cherry_epic_label": "Вишня (Epic)",
-        "cb_cherry_dev_label": "Cherry Dev",
-        "cb_custom_label": "Кастом",
-        "cb_supports_both": "{name} поддерживает:\nэкстераграм и чериграм",
+        "cb_custom_label": "Custom",
+        "cb_etg_dev_label": "Dev",
+        "cb_cherry_std_label": "Classic",
+        "cb_cherry_epic_label": "Epic",
+        "cb_cherry_dev_label": "Dev",
+        "cb_supports_both": "{name} поддерживает:\nexteraGram & Cherrygram",
         "cb_supports_cherry": "{name} поддерживает:\nCherrygram",
         "cb_supports_etg": "{name} поддерживает:\nexteraGram",
         "cb_perks_btn": "Поддержавшие получают",
         "cb_how_to_get": "Как получить",
         "cb_donate": "Сделать пожертвование",
         "cb_details": "Подробнее",
-        "cb_perks_title": "Что получают поддержавшие",
         "cb_perks_body": (
-            "exteraGram:\n"
-            "• Уникальная стрелка рядом с именем и номер #{etg_num}\n"
-            "• Поддержка разработки клиента\n\n"
-            "Cherrygram:\n"
-            "• Значок вишни ({cherry_tier}) и номер #{cherry_num}\n"
-            "• Доступ к бонусам донатеров Cherrygram"
+            "exteraGram\n"
+            "• Значок стрелки рядом с именем (#{etg_num})\n"
+            "• Поддержка разработки exteraGram\n\n"
+            "Cherrygram\n"
+            "• Значок {cherry_tier} (#{cherry_num})\n"
+            "• Бонусы донатеров Cherrygram"
         ),
         "cb_howto_body": (
-            "Кастомный бейдж exteraGram выдаётся за поддержку от $50.\n"
-            "Значок Cherrygram — за поддержку проекта Cherrygram.\n"
-            "В ylwayTweaks оба бейджа отображаются вместе без потери кастомной иконки."
+            "Custom бейдж exteraGram выдаётся за поддержку от $50.\n"
+            "Epic бейдж Cherrygram — за поддержку маркетплейса Cherrygram.\n"
+            "Оба бейджа отображаются вместе без скрытия кастомной иконки."
         ),
-
-        # GitHub / repo page
-        "gh_title": "GitHub и обновления",
-        "gh_mode": "Источник модулей",
-        "gh_mode_opts": ["Локально (встроено)", "GitHub репозиторий"],
-        "gh_repo_owner": "Владелец GitHub (логин)",
-        "gh_repo_name": "Имя репозитория",
-        "gh_check_btn": "Проверить обновления",
-        "gh_not_configured": "Укажи логин GitHub в настройках (пока работает локальный режим).",
-        "gh_up_to_date": "У тебя актуальная версия ({ver})",
-        "gh_update_found": "Доступна новая версия: {ver}!",
-        "gh_err": "Ошибка проверки: {err}",
-    },
-    "en": {
-        "brand_sub": "Version {ver} • Active tweaks: {on}/{total} • ETG 13.4.6",
-        "btn_diag": "Status",
-        "btn_github": "GitHub",
-        "btn_backup": "Backup",
-        "btn_reset": "Reset settings",
-        "sec_bg": "Background & Performance",
-        "sec_ui": "UI & Badges",
-        "sec_tools": "Tools & Security",
-        "saved": "Saved",
-        "applied": "Applied instantly",
-        "error_mod": "Tweak {name} error: {err}",
-        "close": "Close",
-        "ok": "OK",
-        "cancel": "Cancel",
-        "open_settings": "Open settings",
-        "export_done": "Exported: {path}",
-        "reset_done": "Settings reset",
-        "restart_hint": "Restart exteraGram to fully apply this hook",
-
-        "t_async_title": "Async (Background Engine)",
-        "t_async_desc": "Keeps sockets alive through Doze, gentle RAM trim without System.gc()",
-        "t_dkta_title": "Don't kill the download",
-        "t_dkta_desc": "Continues file downloads when leaving chats or minimizing",
-        "t_fservice_title": "Foreground Service",
-        "t_fservice_desc": "Android 8–16 ongoing notification, uptime counter & stop downloads",
-        "t_exterium_title": "Exterium Reborn",
-        "t_exterium_desc": "Safe background plugin hibernation with crash recovery",
-        "t_cherry_title": "Cherry Badges",
-        "t_cherry_desc": "Cherrygram badges + tiers, 3D sheet, $50 custom badges & profile counter",
-        "t_export_title": "Plugin Export",
-        "t_export_desc": "Export/import .plugin, .elyx & .eaf including settings and data folders",
-        "t_shortcuts_title": "Shortcuts",
-        "t_shortcuts_desc": "Home screen shortcuts for plugins and their settings",
-        "t_anon_title": "Anonymous Stickers",
-        "t_anon_desc": "Sends stickers without linking to the source sticker pack",
-        "t_marquee_title": "Marquee Effect",
-        "t_marquee_desc": "Smooth scrolling text for long titles and profile names",
-        "t_photo_title": "Photo",
-        "t_photo_desc": "HiRez HD 4080px + lazy Google Photo Picker in attachment menu",
-        "t_local_name_title": "Local Name",
-        "t_local_name_desc": "Local display names for contacts, groups, and channels",
-        "t_msg_editor_title": "MSG Editor",
-        "t_msg_editor_desc": "Local message text, timestamp editing, and local delete",
-        "t_pill_title": "Pill",
-        "t_pill_desc": "Moves Pill Stack from search bar into main header",
-        "t_tdesktop_title": "TDesktop",
-        "t_tdesktop_desc": "TDesktop-style last seen (with native ETG 13.4.6 toggle)",
-        "t_zwy_title": "Zwy Tweaks",
-        "t_zwy_desc": "CompactPlugins + Material 3 settings list without ZwyLib dependency",
-        "t_link_guard_title": "Link Guard",
-        "t_link_guard_desc": "Phishing & tracker link protection (lazy mmap index / Bloom filter)",
-
-        "cb_arrow_label": "Arrow",
-        "cb_cherry_label": "Cherry",
-        "cb_cherry_epic_label": "Cherry (Epic)",
-        "cb_cherry_dev_label": "Cherry Dev",
-        "cb_custom_label": "Custom",
-        "cb_supports_both": "{name} supports:\nexteraGram and Cherrygram",
-        "cb_supports_cherry": "{name} supports:\nCherrygram",
-        "cb_supports_etg": "{name} supports:\nexteraGram",
-        "cb_perks_btn": "Supporters receive",
-        "cb_how_to_get": "How to get",
-        "cb_donate": "Make a donation",
-        "cb_details": "Details",
-        "cb_perks_title": "Supporter perks",
-        "cb_perks_body": (
-            "exteraGram:\n"
-            "• Unique supporter arrow next to name (#{etg_num})\n"
-            "• Supports exteraGram development\n\n"
-            "Cherrygram:\n"
-            "• Cherry badge ({cherry_tier}) #{cherry_num}\n"
-            "• Cherrygram donor perks"
+        "cb_howto_custom_only": (
+            "Custom бейдж exteraGram выдаётся за поддержку от $50.\n"
+            "Можно выбрать любой анимированный эмодзи и подпись."
         ),
-        "cb_howto_body": (
-            "Custom exteraGram badge is granted for supporting $50+.\n"
-            "Cherrygram badge is granted for supporting Cherrygram.\n"
-            "ylwayTweaks keeps both badges visible without losing custom icons."
-        ),
-
-        "gh_title": "GitHub & Updates",
-        "gh_mode": "Module source",
-        "gh_mode_opts": ["Local (bundled)", "GitHub repository"],
-        "gh_repo_owner": "GitHub owner (username)",
-        "gh_repo_name": "Repository name",
-        "gh_check_btn": "Check updates",
-        "gh_not_configured": "Set your GitHub username first (running in local mode).",
-        "gh_up_to_date": "You are up to date ({ver})",
-        "gh_update_found": "New version available: {ver}!",
-        "gh_err": "Check failed: {err}",
+        "gh_up_to_date": "Актуальная версия (v{ver})",
+        "gh_update_found": "Есть обновления: {n}",
+        "gh_err": "Ошибка GitHub: {err}",
     },
 }
 

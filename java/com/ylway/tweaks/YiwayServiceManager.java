@@ -44,8 +44,11 @@ public final class YiwayServiceManager {
     public static final int MODE_SERVICE = 2;
     public static final int MODE_HYBRID = 3;
 
-    public static final String CHANNEL_ID = "yiway_bg_engine_v1";
+    public static final String CHANNEL_ID = "ylway_bg_engine_v2";
+    private static final String OLD_CHANNEL_ID = "yiway_bg_engine_v1";
     public static final int NOTIFICATION_ID = 7799;
+
+    public static volatile boolean useRussian = false;
 
     public static final String ACTION_NOTIF_DISMISSED = "com.ylway.tweaks.ACTION_NOTIF_DISMISSED";
     public static final String ACTION_STOP_DOWNLOADS = "com.ylway.tweaks.ACTION_STOP_DOWNLOADS";
@@ -96,6 +99,13 @@ public final class YiwayServiceManager {
         }
     };
 
+    public static void setRussian(boolean ru) {
+        useRussian = ru;
+        if (engineRunning && isForegroundMode()) {
+            refreshNotification(true);
+        }
+    }
+
     private static final Runnable memoryTrimRunnable = new Runnable() {
         @Override
         public void run() {
@@ -116,6 +126,14 @@ public final class YiwayServiceManager {
             bgHandler = new Handler(bgThread.getLooper());
         }
         registerInternalReceiver();
+        YiwayDownloadController.setOnChangeListener(new Runnable() {
+            @Override
+            public void run() {
+                if (engineRunning && isForegroundMode() && liveNotificationStats) {
+                    refreshNotification(true);
+                }
+            }
+        });
     }
 
     public static void configure(
@@ -280,8 +298,9 @@ public final class YiwayServiceManager {
 
     private static void scheduleNextTick() {
         if (bgHandler == null || !engineRunning || !asyncEnabled) return;
+        // Native chronometer ticks every 1s in SystemUI; poll download count every 5s cleanly
         long delay = (liveNotificationStats && isForegroundMode())
-                ? Math.min(pingIntervalMs, 20_000L)
+                ? Math.min(pingIntervalMs, 5_000L)
                 : pingIntervalMs;
         bgHandler.postDelayed(pingRunnable, delay);
     }
@@ -354,7 +373,14 @@ public final class YiwayServiceManager {
         if (Build.VERSION.SDK_INT < 26 || ctx == null) return;
         try {
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm == null || nm.getNotificationChannel(CHANNEL_ID) != null) return;
+            if (nm == null) return;
+            try {
+                if (nm.getNotificationChannel(OLD_CHANNEL_ID) != null) {
+                    nm.deleteNotificationChannel(OLD_CHANNEL_ID);
+                }
+            } catch (Throwable ignored) {
+            }
+            if (nm.getNotificationChannel(CHANNEL_ID) != null) return;
             NotificationChannel ch = new NotificationChannel(
                     CHANNEL_ID,
                     "ylwayTweaks Background",
@@ -387,18 +413,14 @@ public final class YiwayServiceManager {
 
         int activeDl = liveNotificationStats ? YiwayDownloadController.getActiveDownloadCount() : 0;
         boolean dozeOk = YiwayDexBridge.isIgnoringBatteryOptimizations(ctx);
-        String title = "ylwayTweaks • " + modeLabel + (dozeOk ? "" : (ru ? " (Doze!)" : " (Doze!)"));
+        String title = "ylwayTweaks • " + modeLabel + (dozeOk ? "" : " (Doze!)");
         String text;
         if (activeDl > 0) {
-            text = ru
-                    ? ("Загрузок: " + activeDl + (trackUptime ? " • " + getFormattedUptime() : ""))
-                    : ("Downloads: " + activeDl + (trackUptime ? " • " + getFormattedUptime() : ""));
+            text = ru ? ("Активных загрузок: " + activeDl) : ("Active downloads: " + activeDl);
         } else {
-            text = ru
-                    ? ("Фон активен" + (trackUptime ? " • " + getFormattedUptime() : ""))
-                    : ("Background active" + (trackUptime ? " • " + getFormattedUptime() : ""));
+            text = ru ? "Фон активен" : "Background active";
         }
-        lastNotifText = text;
+        lastNotifText = title + "|" + text + "|" + (trackUptime ? uptimeStartMs : 0L);
 
         Notification.Builder builder = (Build.VERSION.SDK_INT >= 26)
                 ? new Notification.Builder(ctx, CHANNEL_ID)
@@ -409,7 +431,15 @@ public final class YiwayServiceManager {
         builder.setContentText(text);
         builder.setOngoing(true);
         builder.setOnlyAlertOnce(true);
-        builder.setShowWhen(false);
+        // Native SystemUI chronometer: ticks EVERY SINGLE SECOND smoothly with zero battery drain!
+        if (trackUptime && uptimeStartMs > 0L) {
+            builder.setShowWhen(true);
+            builder.setWhen(uptimeStartMs);
+            builder.setUsesChronometer(true);
+        } else {
+            builder.setShowWhen(false);
+            builder.setUsesChronometer(false);
+        }
         builder.setCategory(Notification.CATEGORY_SERVICE);
         if (Build.VERSION.SDK_INT < 26) {
             builder.setPriority(Notification.PRIORITY_LOW);
@@ -709,10 +739,6 @@ public final class YiwayServiceManager {
     }
 
     private static boolean isRussian() {
-        try {
-            return "ru".equalsIgnoreCase(Locale.getDefault().getLanguage());
-        } catch (Throwable ignored) {
-            return false;
-        }
+        return useRussian;
     }
 }

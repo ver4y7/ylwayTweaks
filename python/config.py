@@ -1,74 +1,106 @@
 # -*- coding: utf-8 -*-
-"""Unified configuration store and defaults for ylwayTweaks."""
+"""Unified configuration store and defaults for ylwayTweaks Loader (v0.1)."""
 import json
 import os
 import time
 
 PLUGIN_ID = "ylwayTweaks"
-PLUGIN_VERSION = "1.0.0"
+PLUGIN_VERSION = "0.1"
+DEFAULT_GH_OWNER = "ver4y7"
+DEFAULT_GH_REPO = "ylwayTweaks"
+DEFAULT_GH_BRANCH = "main"
+
+
+def parse_version(v: str):
+    """
+    Compares versions as integer segments so:
+      0.1 < 0.2 < ... < 0.9 < 0.10 < 0.11
+    (Never treats 0.10 as 0.1 or wraps 0.10 into 1.0!)
+    """
+    s = str(v or "0").strip().lstrip("vV")
+    parts = []
+    for p in s.split("."):
+        digits = "".join(ch for ch in p if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    while len(parts) < 2:
+        parts.append(0)
+    return tuple(parts)
+
+
+def is_newer_version(remote: str, local: str) -> bool:
+    rp = list(parse_version(remote))
+    lp = list(parse_version(local))
+    n = max(len(rp), len(lp))
+    rp.extend([0] * (n - len(rp)))
+    lp.extend([0] * (n - len(lp)))
+    return tuple(rp) > tuple(lp)
+
 
 DEFAULTS = {
-    # Module master toggles
-    "mod_async_enabled": True,
-    "mod_dkta_enabled": True,
-    "mod_fservice_enabled": True,
-    "mod_exterium_enabled": False,
-    "mod_cherry_enabled": True,
-    "mod_export_enabled": True,
-    "mod_shortcuts_enabled": False,
-    "mod_anon_stickers_enabled": True,
-    "mod_marquee_enabled": False,
+    # Loader & UI language: "en" (default English) or "sys" (system/exteraGram language, e.g. Russian)
+    "ui_lang_mode": "en",
+    "gh_owner": DEFAULT_GH_OWNER,
+    "gh_repo": DEFAULT_GH_REPO,
+    "gh_branch": DEFAULT_GH_BRANCH,
+
+    # Per-tweak enabled flags (active once installed from Store)
+    "mod_background_enabled": True,
+    "mod_download_enabled": True,
+    "mod_badge_enabled": True,
     "mod_photo_enabled": True,
-    "mod_local_name_enabled": True,
-    "mod_msg_editor_enabled": True,
     "mod_pill_enabled": False,
+    "mod_marquee_enabled": False,
     "mod_tdesktop_enabled": True,
     "mod_zwy_enabled": True,
-    "mod_link_guard_enabled": True,
+    "mod_export_enabled": True,
+    "mod_shortcuts_enabled": False,
+    "mod_stickers_enabled": True,
+    "mod_names_enabled": True,
+    "mod_messages_enabled": True,
+    "mod_security_enabled": True,
 
-    # Async / Foreground Service
-    "async_mode": 3,                 # 0=Ping, 1=Hook, 2=Service, 3=Hybrid
-    "async_auto_start": True,
-    "async_no_pause": True,
-    "async_keep_screen_off": True,
-    "async_net_watchdog": True,
-    "async_wake_pulse": True,
-    "async_ping_interval_idx": 1,    # [60, 120, 180, 300]
-    "async_trim_mem": True,
-    "async_trim_delay_idx": 2,       # [30, 45, 60, 120]
-    "async_trim_rss_mb": 900,
-    "fservice_track_uptime": True,
-    "fservice_live_notif": True,
-    "fservice_stop_btn": True,
-    "fservice_pill_active": False,
+    # Background (unified: Async + Foreground Service + Exterium Hibernation)
+    "bg_mode": 3,                    # 0=Ping, 1=Hook, 2=Service, 3=Hybrid
+    "bg_auto_start": True,
+    "bg_no_pause": True,
+    "bg_keep_screen_off": True,
+    "bg_net_watchdog": True,
+    "bg_wake_pulse": True,
+    "bg_ping_interval_idx": 1,       # [60, 120, 180, 300]
+    "bg_trim_mem": True,
+    "bg_trim_delay_idx": 2,          # [30, 45, 60, 120]
+    "bg_trim_rss_mb": 900,
+    "bg_fgs_enabled": True,
+    "bg_track_uptime": True,
+    "bg_live_notif": True,
+    "bg_stop_btn": True,
+    "bg_hibernation_enabled": False,
+    "bg_hib_delay_idx": 2,           # [0, 15, 30, 60, 120]
+    "bg_hib_skip_dl": True,
+    "bg_hib_excluded_ids": "",
+    "bg_hib_frozen_json": "{}",
+    "bg_hib_frozen_flag": False,
 
-    # DKTA v2
-    "dkta_keep_priority": True,
-    "dkta_ignore_previews": True,
-    "dkta_respect_cancel": True,
-    "dkta_min_size_idx": 1,          # [0, 1MB, 5MB, 15MB]
+    # Download (DKTA v2)
+    "dl_keep_priority": True,
+    "dl_ignore_previews": True,
+    "dl_respect_cancel": True,
+    "dl_min_size_idx": 1,            # [0, 1MB, 5MB, 15MB]
 
-    # Exterium Reborn
-    "exterium_delay_idx": 2,         # [0, 15, 30, 60, 120]
-    "exterium_skip_dl": True,
-    "exterium_excluded_ids": "",
-    "exterium_frozen_json": "{}",
-    "exterium_frozen_flag": False,
-
-    # Cherry Badges v2
-    "cherry_show_dual_icons": True,
-    "cherry_preserve_custom": True,
-    "cherry_3d_sheet": True,
-    "cherry_profile_counter": True,
-    "cherry_refresh_hours": 2,
+    # Badge (Cherry Badges v2)
+    "badge_show_dual_icons": True,
+    "badge_preserve_custom": True,
+    "badge_3d_sheet": True,
+    "badge_profile_counter": True,
+    "badge_refresh_hours": 2,
 
     # Plugin Export
-    "export_default_format": 0,      # 0=auto(.plugin/.elyx/.eaf), 1=bundle(.ylwaypkg zip)
+    "export_default_format": 1,      # 0=single, 1=bundle (.ylwaypkg)
     "export_include_settings": True,
     "export_include_data": True,
     "export_include_folders": True,
 
-    # Photo (HiRez + Google Photo Picker)
+    # Photo
     "photo_hirez_enabled": True,
     "photo_hirez_px": 4080,
     "photo_gpp_enabled": True,
@@ -79,11 +111,11 @@ DEFAULTS = {
     "marquee_screen_title": True,
     "marquee_settings_row": False,
 
-    # Local Name
+    # Local Names
     "local_name_users_json": "{}",
     "local_name_chats_json": "{}",
 
-    # Pill Stack to Header
+    # Pill
     "pill_hide_title": False,
     "pill_expanded_only": False,
     "pill_align_right": False,
@@ -91,15 +123,15 @@ DEFAULTS = {
     "pill_offset_top_dp": 0,
     "pill_offset_right_dp": 0,
 
-    # TDesktop (relative last seen)
+    # TDesktop
     "tdesktop_use_native": True,
     "tdesktop_custom_fmt": False,
 
-    # Zwy Tweaks (CompactPlugins + MaterialSettingsList)
+    # Zwy Tweaks
     "zwy_compact_enabled": True,
     "zwy_compact_auto_collapse": True,
     "zwy_msl_enabled": False,
-    "zwy_msl_style": 1,              # 0=classic, 1=M3
+    "zwy_msl_style": 1,
     "zwy_msl_reorder": False,
     "zwy_debloat_prem": False,
     "zwy_debloat_stars": False,
@@ -109,19 +141,12 @@ DEFAULTS = {
     "zwy_debloat_gift": False,
     "zwy_debloat_help": False,
 
-    # Link Guard
-    "lg_db_mode": 0,                 # 0=lazy mmap binary index (recommended), 1=lightweight bloom/hash
-    "lg_check_before_open": True,
-    "lg_strip_trackers": True,
-    "lg_warn_punycode": True,
-    "lg_online_update": False,
-    "lg_whitelist_json": "[]",
-
-    # GitHub Sync
-    "gh_mode": 0,                    # 0=local, 1=github
-    "gh_owner": "",
-    "gh_repo": "ylwayTweaks",
-    "gh_branch": "main",
+    # Security (Link Guard)
+    "sec_db_mode": 0,                # 0=lazy mmap, 1=lite
+    "sec_check_before_open": True,
+    "sec_strip_trackers": True,
+    "sec_warn_punycode": True,
+    "sec_whitelist_json": "[]",
 }
 
 
@@ -180,7 +205,7 @@ class ConfigStore:
             out[k] = self.get(k, d)
         return out
 
-    def load_all(self, data: dict):
+    def load_all(self, data: dict) -> int:
         if not isinstance(data, dict):
             return 0
         count = 0
@@ -202,4 +227,24 @@ class ConfigStore:
             os.makedirs(d, exist_ok=True)
             return d
         except Exception:
-            return "/sdcard/ylwayTweaks"
+            d = "/sdcard/ylwayTweaks_data"
+            try:
+                os.makedirs(d, exist_ok=True)
+            except Exception:
+                pass
+            return d
+
+    def get_store_dir(self) -> str:
+        try:
+            from org.telegram.messenger import ApplicationLoader
+            ctx = ApplicationLoader.applicationContext
+            d = os.path.join(str(ctx.getFilesDir().getAbsolutePath()), "ylwayTweaks_store")
+            os.makedirs(os.path.join(d, "tweaks"), exist_ok=True)
+            return d
+        except Exception:
+            d = "/sdcard/ylwayTweaks_store"
+            try:
+                os.makedirs(os.path.join(d, "tweaks"), exist_ok=True)
+            except Exception:
+                pass
+            return d

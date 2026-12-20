@@ -1,34 +1,30 @@
 # -*- coding: utf-8 -*-
 """
-Material Design 3 Expressive UI framework for ylwayTweaks.
-Modeled directly on hs6 (Header Settings M3eButtonGroupView):
-- Zero outlines/strokes on cards, toggles, pills, and buttons
-- Connected cards: 20dp outer top/bottom, 6dp inner corners, 2dp gap
-- Right-side animated MD3 pill switch on every tweak card
-- Tapping the card opens that tweak's dedicated MD3 BottomSheet settings screen
+Material Design 3 Expressive UI framework for ylwayTweaks v0.1.
+- Clean 28dp rounded BottomSheet with floating semi-transparent handle OUTSIDE the sheet (no double layer!)
+- Generous 14dp gap between groups even without headers (fixes cramped action rows like Stop Downloads)
+- Transparent hero header (NO card background)
+- 3-button MD3 nav bar (NO outer card background; each button has its own pill surface, active = accent)
+- Live 1-second ticker for M3SheetBuilder (auto-stopped on dismiss!)
 """
 import traceback
 
+from android.content import DialogInterface
 from android.content.res import ColorStateList
 from android.graphics import Color, Typeface
 from android.graphics.drawable import GradientDrawable, RippleDrawable
+from android.os import Handler, Looper
 from android.text import InputType, TextUtils
 from android.util import TypedValue
 from android.view import Gravity, MotionEvent, View, ViewGroup
 from android.webkit import ValueCallback
-from android.widget import (
-    EditText,
-    FrameLayout,
-    LinearLayout,
-    ScrollView,
-    TextView,
-)
-from android_utils import log, run_on_ui_thread
+from android.widget import EditText, FrameLayout, LinearLayout, ScrollView, TextView
+from android_utils import log
 from client_utils import get_last_fragment
-from java import dynamic_proxy, jclass
+from java import dynamic_proxy, jarray, jclass
+from java.lang import Runnable as JRunnable
 from org.telegram.messenger import AndroidUtilities
 from org.telegram.ui.ActionBar import BottomSheet, Theme
-from org.telegram.ui.Components import LayoutHelper
 from ui.alert import AlertDialogBuilder
 from ui.bulletin import BulletinHelper
 from ui.settings import Custom, SimpleSettingFactory
@@ -38,7 +34,6 @@ from .i18n import tr
 MATCH_PARENT = -1
 WRAP_CONTENT = -2
 
-# Keep strong references to dynamic proxies so GC never collects them
 _PROXY_REFS = []
 
 
@@ -153,7 +148,7 @@ def make_int_cb(fn):
 
 
 def apply_card_shape(plugin, view, pos: int, total: int, ripple: bool = True, bg_override=None):
-    m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+    m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if plugin else None
     if m3 is not None and bg_override is None:
         try:
             m3.applyM3CardShape(view, int(pos), int(total), bool(ripple))
@@ -178,13 +173,14 @@ def apply_card_shape(plugin, view, pos: int, total: int, ripple: bool = True, bg
 
 
 def apply_press_scale(plugin, view):
-    m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+    m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if plugin else None
     if m3 is not None:
         try:
             m3.applyPressScale(view)
             return
         except Exception:
             pass
+
     class _Touch(dynamic_proxy(View.OnTouchListener)):
         def onTouch(self, v, ev):
             try:
@@ -200,20 +196,17 @@ def apply_press_scale(plugin, view):
 
 
 def make_switch_view(plugin, ctx, checked: bool, on_toggle):
-    m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+    m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if plugin else None
     if m3 is not None:
         try:
             return m3.createM3Switch(ctx, bool(checked), make_bool_cb(on_toggle))
         except Exception:
             pass
-    # Pure Python fallback pill switch
     state = [bool(checked)]
     btn = FrameLayout(ctx)
     bg = GradientDrawable()
     bg.setCornerRadius(_dpf(15))
-    def _paint():
-        bg.setColor(accent_color() if state[0] else blend_color(surface_color(), 0xFFFFFFFF if is_dark() else 0xFF000000, 0.14))
-    _paint()
+    bg.setColor(accent_color() if state[0] else blend_color(surface_color(), 0xFFFFFFFF if is_dark() else 0xFF000000, 0.14))
     btn.setBackground(bg)
     lbl = TextView(ctx)
     lbl.setText("ON" if state[0] else "OFF")
@@ -223,9 +216,10 @@ def make_switch_view(plugin, ctx, checked: bool, on_toggle):
     lbl.setTextColor(contrast_on(accent_color()) if state[0] else text_secondary())
     btn.addView(lbl, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     btn.setLayoutParams(LinearLayout.LayoutParams(_dp(48), _dp(28)))
+
     def _tap(_v):
         state[0] = not state[0]
-        _paint()
+        bg.setColor(accent_color() if state[0] else blend_color(surface_color(), 0xFFFFFFFF if is_dark() else 0xFF000000, 0.14))
         lbl.setText("ON" if state[0] else "OFF")
         lbl.setTextColor(contrast_on(accent_color()) if state[0] else text_secondary())
         on_toggle(state[0])
@@ -233,7 +227,7 @@ def make_switch_view(plugin, ctx, checked: bool, on_toggle):
     return btn
 
 
-def _make_pill_badge(ctx, text: str, bg_col: int, fg_col: int):
+def make_pill_badge(ctx, text: str, bg_col: int, fg_col: int):
     tv = TextView(ctx)
     tv.setText(text)
     tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5)
@@ -245,6 +239,109 @@ def _make_pill_badge(ctx, text: str, bg_col: int, fg_col: int):
     gd.setColor(bg_col)
     tv.setBackground(gd)
     return tv
+
+
+def make_pill_button(plugin, ctx, label: str, filled: bool, on_tap, danger: bool = False):
+    btn = TextView(ctx)
+    btn.setText(label)
+    btn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.2)
+    btn.setTypeface(Typeface.DEFAULT_BOLD)
+    btn.setGravity(Gravity.CENTER)
+    btn.setSingleLine(True)
+    btn.setPadding(_dp(12), _dp(7), _dp(12), _dp(7))
+    acc = _i32(0xFFEF5350) if danger else accent_color()
+    gd = GradientDrawable()
+    gd.setCornerRadius(_dpf(16))
+    if filled:
+        gd.setColor(acc)
+        btn.setTextColor(contrast_on(acc))
+    else:
+        gd.setColor(alpha_color(acc, 0x24))
+        btn.setTextColor(acc)
+    btn.setBackground(gd)
+    btn.setClickable(True)
+    btn.setOnClickListener(make_click(lambda _v: on_tap()))
+    apply_press_scale(plugin, btn)
+    return btn
+
+
+def present_clean_sheet(plugin, act, card_view, bg_col: int, on_dismiss=None):
+    """
+    Single clean 28dp top-rounded BottomSheet card with a semi-transparent drag handle pill
+    floating ABOVE the card (nothing behind the pill, zero double-layer artifact!).
+    """
+    outer = LinearLayout(act)
+    outer.setOrientation(LinearLayout.VERTICAL)
+    outer.setGravity(Gravity.CENTER_HORIZONTAL)
+    outer.setBackgroundColor(Color.TRANSPARENT)
+    outer.setClipChildren(false_val := False)
+    outer.setClipToPadding(false_val)
+
+    # Semi-transparent drag pill floating ABOVE the rounded sheet card
+    handle = View(act)
+    h_bg = GradientDrawable()
+    h_bg.setCornerRadius(_dpf(3))
+    h_bg.setColor(_i32(0xA6FFFFFF))
+    handle.setBackground(h_bg)
+    lp_h = LinearLayout.LayoutParams(_dp(40), _dp(4.2))
+    lp_h.topMargin = _dp(4)
+    lp_h.bottomMargin = _dp(8)
+    outer.addView(handle, lp_h)
+
+    # Single clean 28dp rounded top sheet card (zero border/stroke)
+    r28 = _dpf(28.0)
+    c_bg = GradientDrawable()
+    c_bg.setColor(_i32(bg_col))
+    c_bg.setCornerRadii([r28, r28, r28, r28, 0.0, 0.0, 0.0, 0.0])
+    card_view.setBackground(c_bg)
+    m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if plugin else None
+    if m3 is not None:
+        try:
+            m3.applyTopRoundedClip(card_view, 28.0)
+        except Exception:
+            pass
+    outer.addView(card_view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+    b = BottomSheet.Builder(act)
+    b.setCustomView(outer)
+    try:
+        b.setApplyTopPadding(False)
+    except Exception:
+        pass
+    try:
+        b.setApplyBottomPadding(False)
+    except Exception:
+        pass
+    sheet = b.create()
+    try:
+        sheet.setApplyTopPadding(False)
+    except Exception:
+        pass
+    try:
+        sheet.setApplyBottomPadding(False)
+    except Exception:
+        pass
+    if m3 is not None:
+        try:
+            m3.stripBottomSheetChrome(sheet, int(_i32(bg_col)))
+        except Exception:
+            pass
+    if on_dismiss is not None:
+        class _Dis(dynamic_proxy(DialogInterface.OnDismissListener)):
+            def onDismiss(self, _d):
+                try:
+                    on_dismiss()
+                except Exception:
+                    pass
+        sheet.setOnDismissListener(_keep(_Dis()))
+    sheet.show()
+    # Strip once more after show/layout in case BottomSheet re-applies padding
+    if m3 is not None:
+        try:
+            m3.stripBottomSheetChrome(sheet, int(_i32(bg_col)))
+        except Exception:
+            pass
+    return sheet
 
 
 def _custom_setting(create_fn, bind_fn=None):
@@ -273,97 +370,100 @@ def _custom_setting(create_fn, bind_fn=None):
     return Custom(factory=factory.instance.java if hasattr(factory, "instance") else factory)
 
 
-def _set_card_lp(outer):
-    outer.setLayoutParams(ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-    return outer
-
-
-def make_hero_card(plugin, on_count: int, total_count: int, version: str):
+def make_hero_header(plugin, version: str, installed_n: int, active_n: int, on_menu_fallback=None):
+    """Transparent hero header (NO card background!)."""
     def _create(ctx, _rp, _adapter, _list_view):
-        outer = FrameLayout(ctx)
-        outer.setPadding(_dp(12), _dp(10), _dp(12), _dp(4))
+        outer = LinearLayout(ctx)
+        outer.setOrientation(LinearLayout.VERTICAL)
+        outer.setBackgroundColor(Color.TRANSPARENT)
+        outer.setPadding(_dp(18), _dp(8), _dp(16), _dp(8))
 
-        card = LinearLayout(ctx)
-        card.setOrientation(LinearLayout.VERTICAL)
-        card.setPadding(_dp(18), _dp(16), _dp(18), _dp(16))
-        bg = GradientDrawable()
-        bg.setCornerRadius(_dpf(24))
-        bg.setColor(surface_color())
-        card.setBackground(bg)
-
-        top_row = LinearLayout(ctx)
-        top_row.setOrientation(LinearLayout.HORIZONTAL)
-        top_row.setGravity(Gravity.CENTER_VERTICAL)
+        top = LinearLayout(ctx)
+        top.setOrientation(LinearLayout.HORIZONTAL)
+        top.setGravity(Gravity.CENTER_VERTICAL)
 
         title = TextView(ctx)
         title.setText("ylwayTweaks")
-        title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22)
+        title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 25)
         title.setTypeface(Typeface.DEFAULT_BOLD)
         title.setTextColor(text_primary())
-        top_row.addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0))
+        top.addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0))
 
         acc = accent_color()
-        pill = _make_pill_badge(ctx, "@ylway", alpha_color(acc, 0x28), acc)
-        top_row.addView(pill, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-        card.addView(top_row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        pill = make_pill_badge(ctx, "@ylway", alpha_color(acc, 0x26), acc)
+        top.addView(pill, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+
+        if on_menu_fallback is not None:
+            more = TextView(ctx)
+            more.setText("⋮")
+            more.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20)
+            more.setTypeface(Typeface.DEFAULT_BOLD)
+            more.setTextColor(text_primary())
+            more.setGravity(Gravity.CENTER)
+            more.setPadding(_dp(10), _dp(2), _dp(4), _dp(2))
+            more.setClickable(True)
+            more.setOnClickListener(make_click(lambda v: on_menu_fallback(v)))
+            lp_m = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+            lp_m.leftMargin = _dp(6)
+            top.addView(more, lp_m)
+
+        outer.addView(top, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         sub = TextView(ctx)
-        sub.setText(tr("brand_sub", ver=version, on=on_count, total=total_count))
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5)
+        sub.setText(tr("brand_sub", ver=version, installed=installed_n, active=active_n))
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.8)
         sub.setTextColor(text_secondary())
-        lp_sub = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        lp_sub.topMargin = _dp(4)
-        card.addView(sub, lp_sub)
-
-        outer.addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        return _set_card_lp(outer)
+        lp_s = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        lp_s.topMargin = _dp(2)
+        outer.addView(sub, lp_s)
+        outer.setLayoutParams(ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        return outer
 
     return _custom_setting(_create)
 
 
-def make_quick_actions_row(plugin, actions):
-    """actions = list of (label, on_click)"""
+def make_nav_bar(plugin, labels, selected_idx: int, on_select):
+    """3-button MD3 nav bar with NO outer card background; selected tab is solid accent."""
+    lbls = [str(x) for x in labels]
+
     def _create(ctx, _rp, _adapter, _list_view):
         outer = FrameLayout(ctx)
-        outer.setPadding(_dp(12), _dp(2), _dp(12), _dp(6))
-
+        outer.setBackgroundColor(Color.TRANSPARENT)
+        outer.setPadding(_dp(12), _dp(2), _dp(12), _dp(8))
+        m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if plugin else None
+        if m3 is not None:
+            try:
+                bar = m3.createNavTabBar(ctx, jarray(jclass("java.lang.String"))(lbls), int(selected_idx), make_int_cb(on_select))
+                outer.addView(bar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                outer.setLayoutParams(ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                return outer
+            except Exception as e:
+                log(f"[ylwayTweaks] nav bar fallback: {e}")
         row = LinearLayout(ctx)
         row.setOrientation(LinearLayout.HORIZONTAL)
-        n = len(actions)
-        acc = accent_color()
-        seg_col = blend_color(surface_color(), 0xFFFFFFFF if is_dark() else 0xFF000000, 0.08)
-        for i, (label, fn) in enumerate(actions):
-            btn = TextView(ctx)
-            btn.setText(label)
-            btn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5)
-            btn.setTypeface(Typeface.DEFAULT_BOLD)
-            btn.setGravity(Gravity.CENTER)
-            btn.setSingleLine(True)
-            btn.setEllipsize(TextUtils.TruncateAt.END)
-            btn.setPadding(_dp(6), _dp(10), _dp(6), _dp(10))
-            btn.setTextColor(acc if i == 0 else text_primary())
-            outer_r = _dpf(18)
-            inner_r = _dpf(6)
-            lr = outer_r if i == 0 else inner_r
-            rr = outer_r if i == n - 1 else inner_r
+        for i, lbl in enumerate(lbls):
+            active = (i == selected_idx)
+            b = TextView(ctx)
+            b.setText(lbl)
+            b.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13)
+            b.setTypeface(Typeface.DEFAULT_BOLD)
+            b.setGravity(Gravity.CENTER)
+            b.setSingleLine(True)
+            b.setPadding(_dp(8), _dp(11), _dp(8), _dp(11))
             gd = GradientDrawable()
-            gd.setCornerRadii([lr, lr, rr, rr, rr, rr, lr, lr])
-            gd.setColor(alpha_color(acc, 0x24) if i == 0 else surface_color())
-            try:
-                rip = color_of("key_listSelector", 0x22FFFFFF if is_dark() else 0x16000000)
-                btn.setBackground(RippleDrawable(ColorStateList.valueOf(rip), gd, gd))
-            except Exception:
-                btn.setBackground(gd)
-            btn.setClickable(True)
-            btn.setOnClickListener(make_click(lambda _v, f=fn: f()))
-            apply_press_scale(plugin, btn)
+            gd.setCornerRadius(_dpf(22 if active else 14))
+            gd.setColor(accent_color() if active else surface_color())
+            b.setBackground(gd)
+            b.setTextColor(contrast_on(accent_color()) if active else text_primary())
+            b.setClickable(True)
+            b.setOnClickListener(make_click(lambda _v, idx=i: on_select(idx)))
             lp = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0)
             if i > 0:
-                lp.leftMargin = _dp(3)
-            row.addView(btn, lp)
-
+                lp.leftMargin = _dp(6)
+            row.addView(b, lp)
         outer.addView(row, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        return _set_card_lp(outer)
+        outer.setLayoutParams(ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        return outer
 
     return _custom_setting(_create)
 
@@ -375,98 +475,22 @@ def make_section_header(title: str):
         tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13)
         tv.setTypeface(Typeface.DEFAULT_BOLD)
         tv.setTextColor(accent_color())
-        tv.setBackgroundColor(0)
-        tv.setPadding(_dp(22), _dp(12), _dp(22), _dp(4))
+        tv.setBackgroundColor(Color.TRANSPARENT)
+        tv.setPadding(_dp(20), _dp(12), _dp(20), _dp(4))
         tv.setLayoutParams(ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         return tv
     return _custom_setting(_create)
 
 
-def make_tweak_card(plugin, mod, pos: int, total: int, on_toggle_cb, on_open_cb):
-    """
-    Main MD3 card for a tweak:
-    - Left: bold title + description under it (+ optional badge pill)
-    - Right: animated MD3 switch toggling this tweak live
-    - Tap card body: opens tweak's dedicated MD3 settings BottomSheet
-    """
-    def _create(ctx, _rp, _adapter, _list_view):
-        outer = FrameLayout(ctx)
-        top_p = _dp(2) if pos > 0 else _dp(1)
-        bot_p = _dp(2) if pos < total - 1 else _dp(4)
-        outer.setPadding(_dp(12), top_p, _dp(12), bot_p)
-
-        card = LinearLayout(ctx)
-        card.setOrientation(LinearLayout.HORIZONTAL)
-        card.setGravity(Gravity.CENTER_VERTICAL)
-        card.setPadding(_dp(16), _dp(13), _dp(14), _dp(13))
-        card.setClickable(True)
-        card.setFocusable(True)
-        apply_card_shape(plugin, card, pos, total, ripple=True)
-        apply_press_scale(plugin, card)
-
-        text_col = LinearLayout(ctx)
-        text_col.setOrientation(LinearLayout.VERTICAL)
-
-        title_row = LinearLayout(ctx)
-        title_row.setOrientation(LinearLayout.HORIZONTAL)
-        title_row.setGravity(Gravity.CENTER_VERTICAL)
-
-        tv_title = TextView(ctx)
-        tv_title.setText(tr(mod.TITLE_KEY))
-        tv_title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5)
-        tv_title.setTypeface(Typeface.DEFAULT_BOLD)
-        tv_title.setTextColor(text_primary())
-        tv_title.setSingleLine(True)
-        tv_title.setEllipsize(TextUtils.TruncateAt.END)
-        title_row.addView(tv_title, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-
-        badge_text = ""
-        try:
-            badge_text = mod.get_status_badge(plugin.ctx) or ""
-        except Exception:
-            pass
-        if badge_text:
-            is_warn = "!" in badge_text or "Doze" in badge_text or "Err" in badge_text
-            b_col = _i32(0xFFFF7043) if is_warn else accent_color()
-            b_view = _make_pill_badge(ctx, badge_text, alpha_color(b_col, 0x26), b_col)
-            lp_b = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
-            lp_b.leftMargin = _dp(7)
-            title_row.addView(b_view, lp_b)
-
-        text_col.addView(title_row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-
-        tv_desc = TextView(ctx)
-        tv_desc.setText(tr(mod.DESC_KEY))
-        tv_desc.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5)
-        tv_desc.setTextColor(text_secondary())
-        tv_desc.setMaxLines(2)
-        tv_desc.setEllipsize(TextUtils.TruncateAt.END)
-        lp_d = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        lp_d.topMargin = _dp(2.5)
-        text_col.addView(tv_desc, lp_d)
-
-        lp_col = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0)
-        lp_col.rightMargin = _dp(12)
-        card.addView(text_col, lp_col)
-
-        is_on = plugin.config.get_bool(mod.ENABLED_KEY)
-        sw = make_switch_view(plugin, ctx, is_on, lambda checked: on_toggle_cb(mod, checked))
-        card.addView(sw)
-
-        card.setOnClickListener(make_click(lambda _v: on_open_cb(mod)))
-        outer.addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        return _set_card_lp(outer)
-
-    return _custom_setting(_create)
+def make_custom_row(create_view_fn):
+    return _custom_setting(create_view_fn)
 
 
 # ==============================================================================
-# MD3 BottomSheet Builder for Tweak Detail Screens
+# MD3 BottomSheet Builder (Clean 28dp rounded top + floating handle + 1s live ticks!)
 # ==============================================================================
 
 class M3SheetBuilder:
-    """Builds a connected MD3 Expressive BottomSheet for any tweak's settings."""
-
     def __init__(self, plugin, act, title: str, subtitle: str = ""):
         self.plugin = plugin
         self.act = act
@@ -475,6 +499,10 @@ class M3SheetBuilder:
         self._sheet = None
         self._groups = []
         self._current_group = None
+        self._live_updaters = []
+        self._handler = None
+        self._tick_runnable = None
+        self._alive = False
 
     def _ensure_group(self):
         if self._current_group is None:
@@ -516,10 +544,12 @@ class M3SheetBuilder:
             row.addView(col, lp_c)
 
             cur = self.plugin.config.get_bool(key, default)
+
             def _on_t(val):
                 self.plugin.config.set(key, bool(val))
                 if on_change:
                     on_change(bool(val))
+                self.refresh_live()
             sw = make_switch_view(self.plugin, ctx, cur, _on_t)
             row.addView(sw)
             row.setClickable(True)
@@ -531,30 +561,27 @@ class M3SheetBuilder:
 
     def add_selector(self, key: str, title: str, items, default: int = 0, subtext: str = "", force_vertical: bool = False, on_change=None):
         items_list = [str(x) for x in items]
+
         def _build(ctx, pos, total):
             cur = max(0, min(len(items_list) - 1, self.plugin.config.get_int(key, default)))
+
             def _on_sel(idx):
                 self.plugin.config.set(key, int(idx))
                 if on_change:
                     on_change(int(idx))
+                self.refresh_live()
             m3 = self.plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi")
             if m3 is not None:
                 try:
-                    j_str = jclass("java.lang.String")
-                    from java import jarray
                     view = m3.createConnectedSelector(
-                        ctx,
-                        str(title),
-                        str(subtext or ""),
-                        jarray(j_str)(items_list),
-                        int(cur),
-                        bool(force_vertical),
-                        make_int_cb(_on_sel),
+                        ctx, str(title), str(subtext or ""),
+                        jarray(jclass("java.lang.String"))(items_list),
+                        int(cur), bool(force_vertical), make_int_cb(_on_sel),
                     )
                     apply_card_shape(self.plugin, view, pos, total, ripple=False)
                     return view
                 except Exception as e:
-                    log(f"[ylwayTweaks] M3 selector fallback: {e}")
+                    log(f"[ylwayTweaks] selector fallback: {e}")
 
             box = LinearLayout(ctx)
             box.setOrientation(LinearLayout.VERTICAL)
@@ -567,6 +594,7 @@ class M3SheetBuilder:
             tv.setTextColor(text_primary())
             box.addView(tv)
             sel_refs = []
+
             def _refresh(active_idx):
                 for i, b_tv in enumerate(sel_refs):
                     gd = GradientDrawable()
@@ -581,10 +609,7 @@ class M3SheetBuilder:
                 b.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5)
                 b.setTypeface(Typeface.DEFAULT_BOLD)
                 b.setClickable(True)
-                def _pick(_v, idx=i):
-                    _on_sel(idx)
-                    _refresh(idx)
-                b.setOnClickListener(make_click(_pick))
+                b.setOnClickListener(make_click(lambda _v, idx=i: (_on_sel(idx), _refresh(idx))))
                 lp_b = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
                 lp_b.topMargin = _dp(4)
                 box.addView(b, lp_b)
@@ -595,7 +620,7 @@ class M3SheetBuilder:
         self._ensure_group()["items"].append(_build)
         return self
 
-    def add_action(self, title: str, subtext: str = "", on_click=None, accent: bool = False, danger: bool = False, badge: str = ""):
+    def add_action(self, title: str, subtext: str = "", on_click=None, accent: bool = False, danger: bool = False, badge: str = "", live_sub_fn=None):
         def _build(ctx, pos, total):
             row = LinearLayout(ctx)
             row.setOrientation(LinearLayout.HORIZONTAL)
@@ -613,19 +638,24 @@ class M3SheetBuilder:
             t_col = _i32(0xFFEF5350) if danger else (accent_color() if accent else text_primary())
             tv.setTextColor(t_col)
             col.addView(tv, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            if subtext:
+
+            sv = None
+            init_sub = live_sub_fn() if live_sub_fn else subtext
+            if init_sub or live_sub_fn:
                 sv = TextView(ctx)
-                sv.setText(subtext)
+                sv.setText(str(init_sub))
                 sv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.2)
                 sv.setTextColor(text_secondary())
                 lp_s = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
                 lp_s.topMargin = _dp(2)
                 col.addView(sv, lp_s)
+                if live_sub_fn:
+                    self._live_updaters.append(lambda s=sv, f=live_sub_fn: s.setText(str(f())))
             row.addView(col, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0))
 
             if badge:
                 b_col = _i32(0xFFEF5350) if danger else accent_color()
-                row.addView(_make_pill_badge(ctx, badge, alpha_color(b_col, 0x24), b_col))
+                row.addView(make_pill_badge(ctx, badge, alpha_color(b_col, 0x24), b_col))
             else:
                 chev = TextView(ctx)
                 chev.setText("›")
@@ -635,13 +665,18 @@ class M3SheetBuilder:
 
             if on_click:
                 row.setClickable(True)
-                row.setOnClickListener(make_click(lambda _v: on_click()))
+                row.setOnClickListener(make_click(lambda _v: (on_click(), self.refresh_live())))
             return row
 
         self._ensure_group()["items"].append(_build)
         return self
 
     def add_input(self, key: str, title: str, subtext: str = "", default: str = "", numeric: bool = False, on_change=None):
+        def _fmt_sub():
+            cur_val = self.plugin.config.get_str(key, str(default))
+            shown = cur_val if len(cur_val) <= 28 else (cur_val[:26] + "…")
+            return f"{subtext}\n{shown}" if (subtext and shown) else (shown or subtext)
+
         def _open():
             cur = self.plugin.config.get_str(key, str(default))
             et = EditText(self.act)
@@ -668,6 +703,7 @@ class M3SheetBuilder:
                     self.plugin.config.set(key, val)
                     if on_change:
                         on_change(val)
+                self.refresh_live()
                 BulletinHelper.show_success(tr("saved"), get_last_fragment())
                 d.dismiss()
 
@@ -678,12 +714,9 @@ class M3SheetBuilder:
             b.set_negative_button(tr("cancel"), lambda d, _w: d.dismiss())
             b.show()
 
-        cur_val = self.plugin.config.get_str(key, str(default))
-        shown = cur_val if len(cur_val) <= 28 else (cur_val[:26] + "…")
-        disp_sub = f"{subtext}\n{shown}" if (subtext and shown) else (shown or subtext)
-        return self.add_action(title, disp_sub, on_click=_open)
+        return self.add_action(title, "", on_click=_open, live_sub_fn=_fmt_sub)
 
-    def add_info(self, title: str, body: str):
+    def add_info(self, title: str, body: str, live_body_fn=None):
         def _build(ctx, pos, total):
             box = LinearLayout(ctx)
             box.setOrientation(LinearLayout.VERTICAL)
@@ -697,38 +730,62 @@ class M3SheetBuilder:
                 tv.setTextColor(accent_color())
                 box.addView(tv)
             bv = TextView(ctx)
-            bv.setText(body)
+            bv.setText(str(live_body_fn() if live_body_fn else body))
             bv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.6)
             bv.setTextColor(text_secondary())
             lp_b = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
             lp_b.topMargin = _dp(3)
             box.addView(bv, lp_b)
+            if live_body_fn is not None:
+                self._live_updaters.append(lambda b=bv, f=live_body_fn: b.setText(str(f())))
             return box
 
         self._ensure_group()["items"].append(_build)
         return self
 
+    def refresh_live(self):
+        for fn in list(self._live_updaters):
+            try:
+                fn()
+            except Exception:
+                pass
+
+    def _start_ticker(self):
+        if not self._live_updaters:
+            return
+        self._alive = True
+        self._handler = Handler(Looper.getMainLooper())
+
+        class _Tick(dynamic_proxy(JRunnable)):
+            def run(inner_self):
+                if not self._alive:
+                    return
+                self.refresh_live()
+                if self._handler is not None and self._alive:
+                    self._handler.postDelayed(inner_self, 1000)
+
+        self._tick_runnable = _keep(_Tick())
+        self._handler.postDelayed(self._tick_runnable, 1000)
+
+    def _stop_ticker(self):
+        self._alive = False
+        if self._handler is not None and self._tick_runnable is not None:
+            try:
+                self._handler.removeCallbacks(self._tick_runnable)
+            except Exception:
+                pass
+        self._handler = None
+        self._tick_runnable = None
+
     def show(self):
         ctx = self.act
-        root = LinearLayout(ctx)
-        root.setOrientation(LinearLayout.VERTICAL)
-        root.setBackgroundColor(canvas_bg_color())
+        bg_col = canvas_bg_color()
+        card = LinearLayout(ctx)
+        card.setOrientation(LinearLayout.VERTICAL)
 
-        # Drag handle pill
-        handle_wrap = FrameLayout(ctx)
-        handle_wrap.setPadding(0, _dp(10), 0, _dp(6))
-        handle = View(ctx)
-        h_bg = GradientDrawable()
-        h_bg.setCornerRadius(_dpf(3))
-        h_bg.setColor(alpha_color(text_secondary(), 0x66))
-        handle.setBackground(h_bg)
-        handle_wrap.addView(handle, FrameLayout.LayoutParams(_dp(40), _dp(4.5), Gravity.CENTER))
-        root.addView(handle_wrap, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-
-        # Header
         hdr = LinearLayout(ctx)
         hdr.setOrientation(LinearLayout.VERTICAL)
-        hdr.setPadding(_dp(20), _dp(2), _dp(20), _dp(10))
+        hdr.setPadding(_dp(20), _dp(18), _dp(20), _dp(10))
         t_tv = TextView(ctx)
         t_tv.setText(self.title)
         t_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20)
@@ -738,30 +795,28 @@ class M3SheetBuilder:
         if self.subtitle:
             s_tv = TextView(ctx)
             s_tv.setText(self.subtitle)
-            s_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.8)
+            s_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.6)
             s_tv.setTextColor(text_secondary())
             lp_s = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
             lp_s.topMargin = _dp(2)
             hdr.addView(s_tv, lp_s)
-        root.addView(hdr, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        card.addView(hdr, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-        # Scroll body
         scroll = ScrollView(ctx)
         scroll.setVerticalScrollBarEnabled(False)
         content = LinearLayout(ctx)
         content.setOrientation(LinearLayout.VERTICAL)
-        content.setPadding(_dp(12), _dp(2), _dp(12), _dp(18))
+        content.setPadding(_dp(12), _dp(2), _dp(12), _dp(20))
 
-        for grp in self._groups:
-            if not grp["items"]:
-                continue
+        visible_groups = [g for g in self._groups if g["items"]]
+        for g_idx, grp in enumerate(visible_groups):
             if grp["header"]:
                 gt = TextView(ctx)
                 gt.setText(grp["header"])
                 gt.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.8)
                 gt.setTypeface(Typeface.DEFAULT_BOLD)
                 gt.setTextColor(accent_color())
-                gt.setPadding(_dp(10), _dp(10), _dp(10), _dp(5))
+                gt.setPadding(_dp(10), _dp(14 if g_idx > 0 else 6), _dp(10), _dp(6))
                 content.addView(gt)
             n = len(grp["items"])
             for i, builder_fn in enumerate(grp["items"]):
@@ -769,9 +824,11 @@ class M3SheetBuilder:
                 lp = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
                 if i > 0:
                     lp.topMargin = _dp(2.5)
+                elif g_idx > 0 and not grp["header"]:
+                    # Generous gap between headerless groups (fixes cramped Stop Downloads!)
+                    lp.topMargin = _dp(14)
                 content.addView(item_v, lp)
 
-        # Close pill button
         close_btn = TextView(ctx)
         close_btn.setText(tr("close"))
         close_btn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15)
@@ -788,21 +845,18 @@ class M3SheetBuilder:
         close_btn.setOnClickListener(make_click(lambda _v: self.dismiss()))
         apply_press_scale(self.plugin, close_btn)
         lp_btn = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        lp_btn.topMargin = _dp(14)
+        lp_btn.topMargin = _dp(16)
         content.addView(close_btn, lp_btn)
 
         scroll.addView(content, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        card.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-        b = BottomSheet.Builder(ctx)
-        b.setCustomView(root)
-        b.setApplyBottomPadding(False)
-        sheet = b.create()
-        self._sheet = sheet
-        sheet.show()
-        return sheet
+        self._sheet = present_clean_sheet(self.plugin, ctx, card, bg_col, on_dismiss=self._stop_ticker)
+        self._start_ticker()
+        return self._sheet
 
     def dismiss(self):
+        self._stop_ticker()
         if self._sheet is not None:
             try:
                 self._sheet.dismiss()

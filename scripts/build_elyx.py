@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Build script for ylwayTweaks.elyx:
-1. Compiles java/com/ylway/tweaks/*.java with javac --release 11
-2. Converts .class files to classes.dex with d8 --min-api 26
-3. Bundles classes.dex + msl.dex + pillstack.dex + Python package + Elyx strings
-   into build/ylwayTweaks.elyx
+Build script for the SLIM ylwayTweaks Store Loader (v0.1):
+1. Compiles java/com/ylway/tweaks/*.java -> classes.dex
+2. Syntax-checks loader Python sources (config, i18n, github_sync, ui_m3, main)
+3. Bundles ONLY the loader (ZERO baked-in local tweaks!) into build/ylwayTweaks.elyx
+   All tweaks are downloaded from github.com/ver4y7/ylwayTweaks Catalog!
 """
 import os
 import shutil
@@ -21,6 +21,8 @@ OUT_ELYX = BUILD / "ylwayTweaks.elyx"
 
 DEFAULT_SDK = Path("/home/ver4y/plugins/_sdk")
 DEFAULT_JAVAC = Path("/home/ver4y/.local/share/mise/installs/java/17/bin/javac")
+
+LOADER_FILES = ["__init__.py", "config.py", "github_sync.py", "i18n.py", "ui_m3.py", "main.py"]
 
 
 def run(cmd):
@@ -43,31 +45,17 @@ def main():
     DEX_DIR.mkdir(parents=True)
 
     java_files = sorted((ROOT / "java").rglob("*.java"))
-    if not java_files:
-        print("ERROR: No Java sources found!")
-        sys.exit(1)
-
-    run([
-        javac_bin, "--release", "11", "-encoding", "UTF-8",
-        "-cp", android_jar,
-        "-d", CLASSES,
-        *java_files,
-    ])
+    run([javac_bin, "--release", "11", "-encoding", "UTF-8", "-cp", android_jar, "-d", CLASSES, *java_files])
 
     class_files = sorted(CLASSES.rglob("*.class"))
-    run([
-        d8_bin, "--min-api", "26",
-        "--lib", android_jar,
-        "--output", DEX_DIR,
-        *class_files,
-    ])
+    run([d8_bin, "--min-api", "26", "--lib", android_jar, "--output", DEX_DIR, *class_files])
 
     dex_path = DEX_DIR / "classes.dex"
     if not dex_path.exists():
         raise RuntimeError("d8 did not produce classes.dex")
 
-    # Quick Python syntax check across all sources
-    for pyf in sorted((ROOT / "python").rglob("*.py")):
+    for name in LOADER_FILES:
+        pyf = ROOT / "python" / name
         run([sys.executable, "-m", "py_compile", pyf])
 
     if OUT_ELYX.exists():
@@ -88,7 +76,6 @@ def main():
             "ylwayTweaks/res/",
             "ylwayTweaks/src/",
             "ylwayTweaks/src/ylway_pkg/",
-            "ylwayTweaks/src/ylway_pkg/modules/",
             "ylwayTweaks/strings/",
         ):
             zi = zipfile.ZipInfo(d)
@@ -99,32 +86,14 @@ def main():
         zf.write(ROOT / "metainfo.yml", "ylwayTweaks/meta.yml")
         zf.write(dex_path, "ylwayTweaks/res/classes.dex")
 
-        # Bundled lazy sub-DEXes
-        for sub_dex in sorted((ROOT / "assets" / "dex").glob("*.dex")):
-            zf.write(sub_dex, f"ylwayTweaks/res/{sub_dex.name}")
-
-        # Bundled Google Photo Picker assets (so standalone plugin can be deleted safely!)
-        gpp_root = ROOT / "assets" / "gpp"
-        if gpp_root.is_dir():
-            for gf in sorted(gpp_root.rglob("*")):
-                if gf.is_file() and "__pycache__" not in gf.parts:
-                    rel = gf.relative_to(gpp_root).as_posix()
-                    zf.write(gf, f"ylwayTweaks/res/gpp/{rel}")
-
-        # Elyx built-in localization files
         for yml in sorted((ROOT / "assets").glob("strings_*.yml")):
             zf.write(yml, f"ylwayTweaks/strings/{yml.name}")
 
-        # Top-level Elyx entrypoint stub importing unique package ylway_pkg
         zf.writestr("ylwayTweaks/src/main.py", entry_stub.encode("utf-8"))
+        for name in LOADER_FILES:
+            zf.write(ROOT / "python" / name, f"ylwayTweaks/src/ylway_pkg/{name}")
 
-        # Python modules under unique package ylway_pkg (zero relative-import issues!)
-        for pyf in sorted((ROOT / "python").rglob("*.py")):
-            rel = pyf.relative_to(ROOT / "python").as_posix()
-            zf.write(pyf, f"ylwayTweaks/src/ylway_pkg/{rel}")
-
-    size_kb = OUT_ELYX.stat().st_size / 1024.0
-    print(f"BUILD SUCCESS: {OUT_ELYX} ({size_kb:.1f} KB)")
+    print(f"BUILD SUCCESS (SLIM LOADER v0.1): {OUT_ELYX} ({OUT_ELYX.stat().st_size / 1024.0:.1f} KB)")
 
 
 if __name__ == "__main__":

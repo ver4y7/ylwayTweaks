@@ -1,130 +1,188 @@
 {
-  "schema": 2,
+  "schema": 3,
   "plugin_id": "ylwayTweaks",
-  "plugin_name": "ylwayTweaks",
   "author": "@ylway",
-  "version": "1.0.0",
-  "updated_at": "2026-12-19",
+  "version": "0.1",
   "target_etg": "13.4.6",
   "repo": {
     "provider": "github",
     "owner": "ver4y7",
     "name": "ylwayTweaks",
-    "branch": "main",
-    "release_asset": "ylwayTweaks.elyx"
+    "branch": "main"
   },
-  "modules": [
+  "loader": {
+    "version": "0.1",
+    "asset": "ylwayTweaks.elyx",
+    "url": "https://github.com/ver4y7/ylwayTweaks/releases/latest"
+  },
+  "tweaks": [
     {
-      "id": "async",
-      "title_key": "t_async_title",
-      "desc_key": "t_async_desc",
-      "default": true,
-      "native": true
+      "id": "background",
+      "version": "0.1",
+      "section": "bg",
+      "title": "Background",
+      "title_ru": "Фон",
+      "desc": "Unified Async keep-alive, Foreground Service & plugin hibernation",
+      "desc_ru": "Объединяет Async, Foreground Service и гибернацию плагинов",
+      "package": "store/tweaks/background.zip",
+      "size_bytes": 5121,
+      "sha256": "90bf07917d4498e8c838bcf1065c94cb6f43291cb4009d341ce3ca0e5e36f164"
     },
     {
-      "id": "dkta",
-      "title_key": "t_dkta_title",
-      "desc_key": "t_dkta_desc",
-      "default": true,
-      "native": true
+      "id": "download",
+      "version": "0.1",
+      "section": "bg",
+      "title": "Download",
+      "title_ru": "Загрузка",
+      "desc": "Keeps active downloads running when leaving chats or minimizing",
+      "desc_ru": "Не отменяет активные загрузки при выходе из чата и сворачивании",
+      "package": "store/tweaks/download.zip",
+      "size_bytes": 2388,
+      "sha256": "f766312dbc0ab4cc3e5002c5ef2090ff5b586cf6d81f9e853bdf6f5e8359cdf0"
     },
     {
-      "id": "fservice",
-      "title_key": "t_fservice_title",
-      "desc_key": "t_fservice_desc",
-      "default": true,
-      "native": true
-    },
-    {
-      "id": "exterium",
-      "title_key": "t_exterium_title",
-      "desc_key": "t_exterium_desc",
-      "default": false,
-      "native": false
-    },
-    {
-      "id": "cherry",
-      "title_key": "t_cherry_title",
-      "desc_key": "t_cherry_desc",
-      "default": true,
-      "native": true
-    },
-    {
-      "id": "export",
-      "title_key": "t_export_title",
-      "desc_key": "t_export_desc",
-      "default": true,
-      "native": false
-    },
-    {
-      "id": "shortcuts",
-      "title_key": "t_shortcuts_title",
-      "desc_key": "t_shortcuts_desc",
-      "default": false,
-      "native": false
-    },
-    {
-      "id": "anon_stickers",
-      "title_key": "t_anon_title",
-      "desc_key": "t_anon_desc",
-      "default": true,
-      "native": false
-    },
-    {
-      "id": "marquee",
-      "title_key": "t_marquee_title",
-      "desc_key": "t_marquee_desc",
-      "default": false,
-      "native": false
+      "id": "badge",
+      "version": "0.1",
+      "section": "ui",
+      "title": "Badge",
+      "title_ru": "Значок",
+      "desc": "Cherrygram badges, Epic tiers, Custom $50 badges & 3D showcase",
+      "desc_ru": "Значки Cherrygram, Epic-уровни, Custom $50 бейджи и 3D-окно",
+      "package": "store/tweaks/badge.zip",
+      "size_bytes": 8031,
+      "sha256": "739c6ff247bc752873e78194b8064e2dd7d4d0918fe84f0898a2fed44c9f795f"
     },
     {
       "id": "photo",
-      "title_key": "t_photo_title",
-      "desc_key": "t_photo_desc",
-      "default": true,
-      "native": false
-    },
-    {
-      "id": "local_name",
-      "title_key": "t_local_name_title",
-      "desc_key": "t_local_name_desc",
-      "default": true,
-      "native": false
-    },
-    {
-      "id": "msg_editor",
-      "title_key": "t_msg_editor_title",
-      "desc_key": "t_msg_editor_desc",
-      "default": true,
-      "native": false
+      "version": "0.1",
+      "section": "ui",
+      "title": "Photo",
+      "title_ru": "Фото",
+      "desc": "HiRez HD 4080px + Google Photo Picker in attachment menu",
+      "desc_ru": "HiRez HD 4080px + Google Photo Picker в меню вложений",
+      "package": "store/tweaks/photo.zip",
+      "size_bytes": 29803,
+      "sha256": "025b1d16dfca75bf94f0ffb539fec725ec947a87edca7232e5c96eb95cedc3e0"
     },
     {
       "id": "pill",
-      "title_key": "t_pill_title",
-      "desc_key": "t_pill_desc",
-      "default": false,
-      "native": true
+      "version": "0.1",
+      "section": "ui",
+      "title": "Pill",
+      "title_ru": "Таблетка",
+      "desc": "Moves Pill Stack from search bar into the main header",
+      "desc_ru": "Перенос Pill Stack из поиска в шапку главного экрана",
+      "package": "store/tweaks/pill.zip",
+      "size_bytes": 15245,
+      "sha256": "279c45fb748d962c67d3df26c36adbe9fdb34ac6c8298515973b2e113c26b43e"
+    },
+    {
+      "id": "marquee",
+      "version": "0.1",
+      "section": "ui",
+      "title": "Marquee",
+      "title_ru": "Бегущая строка",
+      "desc": "Smooth scrolling text for long titles and profile names",
+      "desc_ru": "Плавная прокрутка длинных заголовков и имён",
+      "package": "store/tweaks/marquee.zip",
+      "size_bytes": 1470,
+      "sha256": "06993ac01f52105f75692ebf122ac569ce945ce81dda610d0c3e13e42b3a3e35"
     },
     {
       "id": "tdesktop",
-      "title_key": "t_tdesktop_title",
-      "desc_key": "t_tdesktop_desc",
-      "default": true,
-      "native": false
+      "version": "0.1",
+      "section": "ui",
+      "title": "TDesktop",
+      "title_ru": "TDesktop",
+      "desc": "TDesktop-style last seen (with native ETG 13.4.6 toggle)",
+      "desc_ru": "Время захода в стиле TDesktop (плюс встроенный тумблер ETG)",
+      "package": "store/tweaks/tdesktop.zip",
+      "size_bytes": 2368,
+      "sha256": "7f8ba79326f5a44fe4aa7821b1141652345a33ad3400ca65b6e776e86a7843d4"
     },
     {
       "id": "zwy",
-      "title_key": "t_zwy_title",
-      "desc_key": "t_zwy_desc",
-      "default": true,
-      "native": true
+      "version": "0.1",
+      "section": "ui",
+      "title": "Zwy Tweaks",
+      "title_ru": "Zwy Твики",
+      "desc": "CompactPlugins + Material 3 settings list (zero ZwyLib)",
+      "desc_ru": "CompactPlugins + Material 3 список настроек без ZwyLib",
+      "package": "store/tweaks/zwy.zip",
+      "size_bytes": 38316,
+      "sha256": "f1ca7e672a1909d4763fd3b2f1ddcd6f2ec6e1bc93bb43cbb5e0b7ed16f8cf26"
     },
     {
-      "id": "link_guard",
-      "title_key": "t_link_guard_title",
-      "desc_key": "t_link_guard_desc",
-      "default": true,
-      "native": false
+      "id": "export",
+      "version": "0.1",
+      "section": "tools",
+      "title": "Plugin Export",
+      "title_ru": "Экспорт плагинов",
+      "desc": "Export & import .plugin, .elyx, .eaf and .ylwaypkg bundles",
+      "desc_ru": "Экспорт и импорт .plugin, .elyx, .eaf и .ylwaypkg архивов",
+      "package": "store/tweaks/export.zip",
+      "size_bytes": 4846,
+      "sha256": "41d7b9bbaab3fb2e310c355cd4357c9ccda6ac96c7fdb83f932c6bcf3417dc83"
+    },
+    {
+      "id": "shortcuts",
+      "version": "0.1",
+      "section": "tools",
+      "title": "Shortcuts",
+      "title_ru": "Ярлыки",
+      "desc": "Home screen shortcuts for plugins and their settings",
+      "desc_ru": "Ярлыки на рабочий стол для плагинов и их настроек",
+      "package": "store/tweaks/shortcuts.zip",
+      "size_bytes": 1813,
+      "sha256": "cbcf9c3c5965471d52f51d5b09b36ae03c77e581f195de3573acd2de9ff190f4"
+    },
+    {
+      "id": "stickers",
+      "version": "0.1",
+      "section": "tools",
+      "title": "Anonymous Stickers",
+      "title_ru": "Анонимные стикеры",
+      "desc": "Sends stickers without linking to the source sticker pack",
+      "desc_ru": "Отправка стикеров без привязки к исходному стикерпаку",
+      "package": "store/tweaks/stickers.zip",
+      "size_bytes": 1431,
+      "sha256": "d363631283c3158b9d468db1ffb561ec46e36f1dc58926366ae169c3da0f9d67"
+    },
+    {
+      "id": "names",
+      "version": "0.1",
+      "section": "tools",
+      "title": "Local Names",
+      "title_ru": "Локальные имена",
+      "desc": "Custom local display names for contacts, groups & channels",
+      "desc_ru": "Локальные имена контактов, групп и каналов",
+      "package": "store/tweaks/names.zip",
+      "size_bytes": 2818,
+      "sha256": "4ec16ce534184ff38ea6e196a4d709267307bda442f197b9d6d06c8b44d94eff"
+    },
+    {
+      "id": "messages",
+      "version": "0.1",
+      "section": "tools",
+      "title": "Message Editor",
+      "title_ru": "Редактор сообщений",
+      "desc": "Local message editing, timestamps & local deletion",
+      "desc_ru": "Локальное изменение текста, времени и удаление сообщений",
+      "package": "store/tweaks/messages.zip",
+      "size_bytes": 2977,
+      "sha256": "c9dd0afbb47f11f2bc75faae118636324a2827ba470f471903c0298c33bfd377"
+    },
+    {
+      "id": "security",
+      "version": "0.1",
+      "section": "tools",
+      "title": "Security",
+      "title_ru": "Безопасность",
+      "desc": "Phishing & tracker protection (lazy mmap index / Lite mode)",
+      "desc_ru": "Защита от фишинга и трекеров (ленивый mmap-индекс / Lite)",
+      "package": "store/tweaks/security.zip",
+      "size_bytes": 4784,
+      "sha256": "d6af362c5ee1026888a076dcd03309ddc6ae7c1cb72deb5d6b67ec19f157df66"
     }
   ]
 }

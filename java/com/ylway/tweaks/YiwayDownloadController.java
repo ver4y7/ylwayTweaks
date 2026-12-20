@@ -50,6 +50,21 @@ public final class YiwayDownloadController {
 
     private static volatile Class<?> cachedParentClass;
     private static volatile Field cachedLoadingCancelledField;
+    private static volatile Runnable onChangeListener;
+
+    public static void setOnChangeListener(Runnable listener) {
+        onChangeListener = listener;
+    }
+
+    private static void notifyChanged() {
+        Runnable r = onChangeListener;
+        if (r != null) {
+            try {
+                r.run();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
 
     private static final String[] OP_MAP_NAMES = {
             "loadOperationPaths", "loadOperationPathsUI", "audioLoadOperationQueue",
@@ -287,6 +302,7 @@ public final class YiwayDownloadController {
             }
         } finally {
             forceCancellingAll = false;
+            notifyChanged();
         }
         return cancelled;
     }
