@@ -62,7 +62,7 @@
       "desc_ru": "HiRez HD 4080px + Google Photo Picker в меню вложений",
       "package": "store/tweaks/photo.zip",
       "size_bytes": 29803,
-      "sha256": "5cfab224716d7b831f86e11911f04471c4c3e9a95af43e8d3a7bc125d4f3bb8b"
+      "sha256": "c85efc89a91f4c89bdf4bec452679e456bd9641222172e19f74086a52b7c0ad6"
     },
     {
       "id": "pill",
@@ -74,7 +74,7 @@
       "desc_ru": "Перенос Pill Stack из поиска в шапку главного экрана",
       "package": "store/tweaks/pill.zip",
       "size_bytes": 15245,
-      "sha256": "16c01df8ff07cf1dbc8b614529bbb8101bc640c759dad4f15b473ef79b2fee88"
+      "sha256": "ce1775603fc5fabc9af1cde96ef009993a312c016c0ae3dbc4337388dbfc9a22"
     },
     {
       "id": "marquee",
@@ -86,7 +86,7 @@
       "desc_ru": "Плавная прокрутка длинных заголовков и имён",
       "package": "store/tweaks/marquee.zip",
       "size_bytes": 1470,
-      "sha256": "6f00626fa114975d76c702d28568b24af78bc512cafc32b0d8155dc112a53bf6"
+      "sha256": "52c8787187da99d558b2c6b73ded58d9fa499737073eadae1e4524626baea58a"
     },
     {
       "id": "tdesktop",
@@ -98,7 +98,7 @@
       "desc_ru": "Время захода в стиле TDesktop (плюс встроенный тумблер ETG)",
       "package": "store/tweaks/tdesktop.zip",
       "size_bytes": 2368,
-      "sha256": "6c26e95b2971404d22bd03bbf9b1ec1a0804dceaba75f685497caf57d517ffb5"
+      "sha256": "de6a082bdffe0be8e09ed701f460c4255594ed3690641cd2ed603fe9e1daf809"
     },
     {
       "id": "zwy",
@@ -110,7 +110,7 @@
       "desc_ru": "CompactPlugins + Material 3 список настроек без ZwyLib",
       "package": "store/tweaks/zwy.zip",
       "size_bytes": 38316,
-      "sha256": "b5db9f9197742d32feae7221f1c10dee98a1f5cb994a823995564383dedafa68"
+      "sha256": "ffa6c5134b8f8c9e039902724728b237e4174e75a10ab91f39c54b78bc07f45f"
     },
     {
       "id": "export",
@@ -146,7 +146,7 @@
       "desc_ru": "Отправка стикеров без привязки к исходному стикерпаку",
       "package": "store/tweaks/stickers.zip",
       "size_bytes": 1431,
-      "sha256": "c69a37c5440f0f9206e1dda0a53b30a7aabee6e0cee7edee9ea40d2d23872767"
+      "sha256": "141a588c2d7762964a81c689e0cddd7d7a562e79fa5aaad111982c368b2941d3"
     },
     {
       "id": "names",
@@ -158,7 +158,7 @@
       "desc_ru": "Локальные имена контактов, групп и каналов",
       "package": "store/tweaks/names.zip",
       "size_bytes": 2818,
-      "sha256": "8e39e644bea29a25fa280d4444e7e6bef76876dfd2b80c01506b2fb3a9128cf9"
+      "sha256": "e6b3cf534a9c276d02fd8e6c99c9058c5d93434cdc97c41a75ff98cc50df4f7e"
     },
     {
       "id": "messages",
@@ -170,7 +170,7 @@
       "desc_ru": "Локальное изменение текста, времени и удаление сообщений",
       "package": "store/tweaks/messages.zip",
       "size_bytes": 2977,
-      "sha256": "b5bdaae85ab76e2d038862d9f082bd5f2d0c36b416abc3ac43bf2894d28d6020"
+      "sha256": "765a03def12936febb52a628e415ca89927908138b98cb56a1b53f66d87433f2"
     },
     {
       "id": "security",
@@ -182,7 +182,19 @@
       "desc_ru": "Защита от фишинга и трекеров (ленивый mmap-индекс / Lite)",
       "package": "store/tweaks/security.zip",
       "size_bytes": 4784,
-      "sha256": "9a97f789acdaa7e1a4364f45cb0ff56147da0d032a34e8b627be8a9ac248c2a0"
+      "sha256": "01ffb7994806f3d98d30f60fdb4507d1fe57196301c397415683e3b8eea41ed2"
+    },
+    {
+      "id": "bot_login",
+      "version": "0.1",
+      "section": "tools",
+      "title": "Bot Login",
+      "title_ru": "Bot Login",
+      "desc": "Log in to bot accounts using their API token (native DEX)",
+      "desc_ru": "Вход в аккаунт бота по API-токену (нативный DEX)",
+      "package": "store/tweaks/bot_login.zip",
+      "size_bytes": 21432,
+      "sha256": "e21d7163e0ac1c25c18b352396cdadde89077a979545b0d2bbe7632f647a3b13"
     }
   ]
 }

@@ -58,6 +58,7 @@ DEFAULTS = {
     "mod_names_enabled": True,
     "mod_messages_enabled": True,
     "mod_security_enabled": True,
+    "mod_bot_login_enabled": False,
 
     # Background (unified: Async + Foreground Service + Exterium Hibernation)
     "bg_mode": 3,                    # 0=Ping, 1=Hook, 2=Service, 3=Hybrid

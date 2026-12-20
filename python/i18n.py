@@ -145,6 +145,8 @@ STRINGS = {
         "t_messages_desc": "Local message editing, timestamps & local deletion",
         "t_security_title": "Security",
         "t_security_desc": "Phishing & tracker protection (lazy mmap index / Lite mode)",
+        "t_bot_login_title": "Bot Login",
+        "t_bot_login_desc": "Log in to bot accounts using their API token (native DEX)",
 
         # Badge sheet strings (brand/tier words always English!)
         "cb_arrow_label": "Arrow",
@@ -276,6 +278,8 @@ STRINGS = {
         "t_messages_desc": "Локальное изменение текста, времени и удаление сообщений",
         "t_security_title": "Безопасность",
         "t_security_desc": "Защита от фишинга и трекеров (ленивый mmap-индекс / Lite)",
+        "t_bot_login_title": "Bot Login",
+        "t_bot_login_desc": "Вход в аккаунт бота по API-токену (нативный DEX)",
 
         # Badge sheet strings: Custom, Epic, exteraGram & Cherrygram stay English per spec!
         "cb_arrow_label": "Стрелка",

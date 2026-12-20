@@ -81,6 +81,10 @@ SPECS = [
      "Phishing & tracker protection (lazy mmap index / Lite mode)",
      "Защита от фишинга и трекеров (ленивый mmap-индекс / Lite)",
      "mod_link_guard.py", {"mod_link_guard_enabled": "mod_security_enabled", 'MOD_ID = "link_guard"': 'MOD_ID = "security"'}, []),
+    ("bot_login", "tools", "Bot Login", "Bot Login",
+     "Log in to bot accounts using their API token (native DEX)",
+     "Вход в аккаунт бота по API-токену (нативный DEX)",
+     None, None, ["botlogin.dex"]),
 ]
 
 
