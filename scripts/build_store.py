@@ -25,7 +25,7 @@ BRANCH = "main"
 
 TWEAK_VERSIONS = {
     "background": "0.3",
-    "badge": "0.3",
+    "badge": "0.4",
     "export": "0.3",
     "photo": "0.2",
     "pill": "0.4",

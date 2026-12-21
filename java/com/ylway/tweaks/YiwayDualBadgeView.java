@@ -48,7 +48,8 @@ public final class YiwayDualBadgeView {
     private YiwayDualBadgeView() {}
 
     /**
-     * Tries to create exteraGram's native 3D OpenGL spinning arrow (with engraved #number) and NO sparkles.
+     * Extruded 3D standard arrow WITHOUT sparkles and WITHOUT backdrop halo,
+     * with engraved #number on the BACK side (smaller, badge-accent colored, seeded offset & tilt!).
      */
     public static FrameLayout createNative3DArrowHeader(
             Context ctx,
@@ -63,35 +64,176 @@ public final class YiwayDualBadgeView {
         root.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, YiwayDexBridge.dp(178f)
         ));
+        Badge3DCanvas arrow = new Badge3DCanvas(
+                ctx, 0, 5391059537102927631L, accentColor, accentColor, 122f,
+                48, false, false, engravedNumber != null ? engravedNumber : ""
+        );
+        int size = YiwayDexBridge.dp(158f);
+        root.addView(arrow, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+        return root;
+    }
 
+    /**
+     * Instantiates exteraGram/Telegram's NATIVE StarParticlesView behind 3D badges (zero custom star drawing!).
+     */
+    private static View createNativeStarParticles(Context ctx, int count) {
         try {
-            Class<?> savCls = Class.forName("com.exteragram.messenger.components.supporter.SupporterArrowView");
-            Class<?> rpCls = Class.forName("org.telegram.ui.ActionBar.Theme$ResourcesProvider");
-            Method shiftM = savCls.getMethod("shiftColor", int.class, float.class, float.class, float.class);
-            int c1 = (Integer) shiftM.invoke(null, accentColor, -10f, 0.75f, 1.15f);
-            int c2 = (Integer) shiftM.invoke(null, accentColor, 18f, 0.6f, 1.1f);
-            int bg = Color.argb(128, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
-            Method createM = savCls.getMethod("createIcon", Context.class, rpCls, int.class, int.class, int.class);
-            View glView = (View) createM.invoke(null, ctx, resourcesProvider, c1, c2, bg);
-            if (glView != null) {
-                if (engravedNumber != null && !engravedNumber.isEmpty()) {
-                    try {
-                        Method setNum = savCls.getMethod("setNumber", glView.getClass(), String.class);
-                        setNum.invoke(null, glView, engravedNumber);
-                    } catch (Throwable ignored) {
+            Class<?> spvCls = Class.forName("org.telegram.ui.Components.Premium.StarParticlesView");
+            Constructor<?> ctor = spvCls.getConstructor(Context.class, int.class);
+            View spv = (View) ctor.newInstance(ctx, Math.max(12, count));
+            try {
+                Field fDrw = spvCls.getDeclaredField("drawable");
+                fDrw.setAccessible(true);
+                Object drw = fDrw.get(spv);
+                if (drw != null) {
+                    try { drw.getClass().getField("useGradient").setBoolean(drw, false); } catch (Throwable ignored) {}
+                    try { drw.getClass().getField("useBlur").setBoolean(drw, false); } catch (Throwable ignored) {}
+                    try { drw.getClass().getField("forceMaxAlpha").setBoolean(drw, true); } catch (Throwable ignored) {}
+                    try { drw.getClass().getField("checkBounds").setBoolean(drw, true); } catch (Throwable ignored) {}
+                    try { drw.getClass().getMethod("init").invoke(drw); } catch (Throwable ignored) {}
+                }
+            } catch (Throwable ignored) {
+            }
+            return spv;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Smooth height+alpha spring morph for inline expandable panels so bottom buttons stay locked in place!
+     */
+    public static void animateExpandPanel(final View panel, final int targetHeightPx, final boolean expand) {
+        if (panel == null) return;
+        panel.animate().cancel();
+        final int startH = panel.getVisibility() == View.VISIBLE ? panel.getHeight() : 0;
+        final int endH = expand ? Math.max(1, targetHeightPx) : 0;
+        if (expand) {
+            ViewGroup.LayoutParams lp = panel.getLayoutParams();
+            if (lp != null) {
+                lp.height = startH;
+                panel.setLayoutParams(lp);
+            }
+            panel.setAlpha(startH > 0 ? panel.getAlpha() : 0f);
+            panel.setVisibility(View.VISIBLE);
+        }
+        final float startA = panel.getAlpha();
+        final float endA = expand ? 1f : 0f;
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
+        a.setDuration(expand ? 230L : 185L);
+        a.setInterpolator(new DecelerateInterpolator(2.2f));
+        a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator anim) {
+                float t = (Float) anim.getAnimatedValue();
+                ViewGroup.LayoutParams lp = panel.getLayoutParams();
+                if (lp != null) {
+                    lp.height = Math.round(startH + (endH - startH) * t);
+                    panel.setLayoutParams(lp);
+                }
+                panel.setAlpha(startA + (endA - startA) * t);
+            }
+        });
+        a.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                if (!expand) {
+                    panel.setVisibility(View.GONE);
+                } else {
+                    ViewGroup.LayoutParams lp = panel.getLayoutParams();
+                    if (lp != null) {
+                        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                        panel.setLayoutParams(lp);
+                    }
+                    panel.setAlpha(1f);
+                }
+            }
+        });
+        a.start();
+    }
+
+    /**
+     * Wraps a badge sheet card so dragging DOWN from ANY area OUTSIDE the 3D badge smoothly dismisses it,
+     * while dragging INSIDE the 3D badge rotates it freely with zero gesture conflict!
+     */
+    public static ViewGroup wrapWithBadgeSwipeDismiss(
+            Context ctx,
+            final View card,
+            final View badge3DRegion,
+            final Runnable onDismiss
+    ) {
+        final android.graphics.Rect badgeRect = new android.graphics.Rect();
+        final int touchSlop = android.view.ViewConfiguration.get(ctx).getScaledTouchSlop();
+        final DecelerateInterpolator decel = new DecelerateInterpolator(2.0f);
+
+        FrameLayout wrap = new FrameLayout(ctx) {
+            private float downRawY = 0f;
+            private float downRawX = 0f;
+            private long downTime = 0L;
+            private boolean inBadge = false;
+            private boolean dragging = false;
+
+            @Override
+            public boolean onInterceptTouchEvent(MotionEvent ev) {
+                int action = ev.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    downRawY = ev.getRawY();
+                    downRawX = ev.getRawX();
+                    downTime = ev.getEventTime();
+                    dragging = false;
+                    inBadge = false;
+                    if (badge3DRegion != null && badge3DRegion.isShown()) {
+                        badge3DRegion.getGlobalVisibleRect(badgeRect);
+                        inBadge = badgeRect.contains(Math.round(downRawX), Math.round(downRawY));
+                    }
+                    return false;
+                }
+                if (action == MotionEvent.ACTION_MOVE && !inBadge) {
+                    float dy = ev.getRawY() - downRawY;
+                    float dx = ev.getRawX() - downRawX;
+                    if (dy > touchSlop && dy > Math.abs(dx) * 1.15f) {
+                        dragging = true;
+                        downRawY = ev.getRawY();
+                        return true;
                     }
                 }
-                int size = YiwayDexBridge.dp(156f);
-                root.addView(glView, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
-                return root;
+                return false;
             }
-        } catch (Throwable ignored) {
-        }
-        // Fallback: extruded 3D canvas without sparkles
-        Badge3DCanvas fallback = new Badge3DCanvas(ctx, 0, 5391059537102927631L, accentColor, accentColor, 122f, 52, false, true);
-        int size = YiwayDexBridge.dp(150f);
-        root.addView(fallback, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
-        return root;
+
+            @Override
+            public boolean onTouchEvent(MotionEvent ev) {
+                if (!dragging) return super.onTouchEvent(ev);
+                int action = ev.getActionMasked();
+                if (action == MotionEvent.ACTION_MOVE) {
+                    float dy = Math.max(0f, ev.getRawY() - downRawY);
+                    card.setTranslationY(dy);
+                    return true;
+                }
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    dragging = false;
+                    float dy = ev.getRawY() - downRawY;
+                    long dt = Math.max(1L, ev.getEventTime() - downTime);
+                    float velY = (dy / dt) * 1000f;
+                    if (dy > YiwayDexBridge.dpf(92f) || (velY > YiwayDexBridge.dpf(850f) && dy > YiwayDexBridge.dpf(32f))) {
+                        card.animate()
+                                .translationY(Math.max(card.getHeight(), YiwayDexBridge.dpf(420f)))
+                                .setDuration(190L)
+                                .setInterpolator(decel)
+                                .withEndAction(onDismiss)
+                                .start();
+                    } else {
+                        card.animate().translationY(0f).setDuration(180L).setInterpolator(decel).start();
+                    }
+                    return true;
+                }
+                return true;
+            }
+        };
+        wrap.setBackgroundColor(Color.TRANSPARENT);
+        wrap.addView(card, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        return wrap;
     }
 
     public static FrameLayout createCombined3DHeader(
@@ -123,10 +265,18 @@ public final class YiwayDualBadgeView {
         ));
 
         int glowColor = isEpicBlue ? CHERRY_EPIC_GLOW : accentColor;
-        // v0.3: clean 3D badge WITHOUT the scalloped backdrop halo in 3D view!
+        if (showParticles) {
+            View particles = createNativeStarParticles(ctx, 28);
+            if (particles != null) {
+                root.addView(particles, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, YiwayDexBridge.dp(178f), Gravity.CENTER
+                ));
+            }
+        }
+        // Clean 3D badge WITHOUT scalloped backdrop halo and WITHOUT custom star particles!
         Badge3DCanvas badgeView = new Badge3DCanvas(
                 ctx, account, docId, accentColor, glowColor, 122f,
-                showParticles ? 92 : 46, showParticles, false, backNumberText
+                showParticles ? 78 : 42, false, false, backNumberText
         );
         int size = YiwayDexBridge.dp(158f);
         root.addView(badgeView, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
@@ -175,11 +325,19 @@ public final class YiwayDualBadgeView {
         row.setClipChildren(false);
         row.setClipToPadding(false);
 
+        if (leftIsCustom || showCherryParticles) {
+            View particles = createNativeStarParticles(ctx, 32);
+            if (particles != null) {
+                root.addView(particles, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, YiwayDexBridge.dp(170f), Gravity.CENTER
+                ));
+            }
+        }
         int size = YiwayDexBridge.dp(134f);
-        // v0.3: clean 3D icons WITHOUT scalloped backdrop halo in 3D view!
+        // Clean 3D icons WITHOUT scalloped backdrop halo and WITHOUT custom star particles!
         Badge3DCanvas left = new Badge3DCanvas(
                 ctx, account, leftDocId, leftTint, leftTint, 94f,
-                leftIsCustom ? 82 : 48, leftIsCustom, false, leftBackNumber
+                leftIsCustom ? 72 : 42, false, false, leftBackNumber
         );
         LinearLayout.LayoutParams lpL = new LinearLayout.LayoutParams(size, size);
         lpL.rightMargin = YiwayDexBridge.dp(14f);
@@ -189,7 +347,7 @@ public final class YiwayDualBadgeView {
         int cherryGlow = cherryEpicBlue ? CHERRY_EPIC_GLOW : cherryColor;
         Badge3DCanvas right = new Badge3DCanvas(
                 ctx, account, cherryDocId, cherryColor, cherryGlow, 94f,
-                showCherryParticles ? 96 : 42, showCherryParticles, false, cherryBackNumber
+                showCherryParticles ? 82 : 40, false, false, cherryBackNumber
         );
         row.addView(right, new LinearLayout.LayoutParams(size, size));
 
@@ -528,10 +686,10 @@ public final class YiwayDualBadgeView {
             this.backNumberText = backNumberText != null ? backNumberText.trim() : "";
             this.backNumPaint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             this.backNumPaint.setTextAlign(Paint.Align.CENTER);
-            // v0.3: slightly smaller, badge-accent colored, offset & tilted randomly (seeded from number!)
-            this.backNumPaint.setTextSize(YiwayDexBridge.dpf(Math.max(10.5f, iconDp * 0.13f)));
+            // Smaller, badge-accent colored, seeded offset & tilt on the back!
+            this.backNumPaint.setTextSize(YiwayDexBridge.dpf(Math.max(8.5f, iconDp * 0.095f)));
             this.backNumPaint.setColor(accentColor);
-            this.backNumPaint.setShadowLayer(YiwayDexBridge.dpf(2.0f), 0f, YiwayDexBridge.dpf(0.8f), 0xAA000000);
+            this.backNumPaint.setShadowLayer(YiwayDexBridge.dpf(1.5f), 0f, YiwayDexBridge.dpf(0.6f), 0x88000000);
             this.mainFilter = new PorterDuffColorFilter(accentColor, PorterDuff.Mode.SRC_IN);
             this.edgeFilter = new PorterDuffColorFilter(darkenColor(accentColor, 0.78f), PorterDuff.Mode.SRC_IN);
             this.depthFilter = new PorterDuffColorFilter(depthColor, PorterDuff.Mode.SRC_IN);
@@ -627,6 +785,7 @@ public final class YiwayDualBadgeView {
                 lastX = event.getX();
                 lastY = event.getY();
                 lastMoveMs = now;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 return true;
             } else if (action == MotionEvent.ACTION_MOVE) {
                 float dx = event.getX() - lastX;
@@ -860,10 +1019,12 @@ public final class YiwayDualBadgeView {
 
             // Random-looking (seeded by badge number) engraved number on the BACK side of EVERY badge!
             if (!frontFacing && !backNumberText.isEmpty()) {
+                int numColor = sampledEdgeColor != 0 ? sampledEdgeColor : accentColor;
+                backNumPaint.setColor(numColor);
                 int seed = backNumberText.hashCode();
-                float offX = ((seed & 0xFF) / 255f - 0.5f) * iconPx * 0.24f;
-                float offY = (((seed >> 8) & 0xFF) / 255f - 0.5f) * iconPx * 0.22f;
-                float tilt = (((seed >> 16) & 0xFF) / 255f - 0.5f) * 26f;
+                float offX = ((seed & 0xFF) / 255f - 0.5f) * iconPx * 0.28f;
+                float offY = (((seed >> 8) & 0xFF) / 255f - 0.5f) * iconPx * 0.24f;
+                float tilt = (((seed >> 16) & 0xFF) / 255f - 0.5f) * 32f;
                 canvas.save();
                 camera.save();
                 camera.setLocation(0f, 0f, -9f);

@@ -42,15 +42,15 @@
     },
     {
       "id": "badge",
-      "version": "0.3",
+      "version": "0.4",
       "section": "ui",
       "title": "Badge",
       "title_ru": "Значок",
       "desc": "Cherrygram badges, Epic tiers, Custom $50 badges & 3D showcase",
       "desc_ru": "Значки Cherrygram, Epic-уровни, Custom $50 бейджи и 3D-окно",
       "package": "store/tweaks/badge.zip",
-      "size_bytes": 11599,
-      "sha256": "cb6280aa6ceccaf3c8ed61fd1b5b7f947db02b4a5c8feb2b70cdae9116998830"
+      "size_bytes": 12081,
+      "sha256": "b59b8eda6ecc433a63701d8cda1173940c84a138f966992c50ed2db6544680c5"
     },
     {
       "id": "photo",

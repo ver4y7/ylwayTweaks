@@ -266,6 +266,13 @@ def _inject_badges(ctx):
                 orig_badge = orig.getBadge()
                 orig_doc = int(orig_badge.getDocumentId()) if orig_badge else 0
                 orig_status = str(orig.getStatus())
+                # For Cherrygram creator (@arslan), keep EMOJI_CHERRY_DEV visible in chats & profiles!
+                if int(uid) == CHERRY_DEV_ID and br is not None:
+                    new_bi = br.createBadgeInfo(dto_c, bi_c, int(EMOJI_CHERRY_DEV), "", ps_sup, False, 1, True)
+                    if new_bi is not None:
+                        cmap.put(j_uid, new_bi)
+                        dual_n += 1
+                        continue
                 if orig_status == "DEVELOPER" or (preserve_custom and orig_doc not in (0, ETG_SUPPORTER_DOC)):
                     cmap.put(j_uid, orig)
                     pres_n += 1
@@ -299,6 +306,16 @@ def _inject_badges(ctx):
         except Exception:
             err_n += 1
     log(f"[ylwayTweaks:badge] injected dual={dual_n} only={only_n} preserved={pres_n} errs={err_n}")
+    try:
+        bc_cls = JClass.forName("com.exteragram.messenger.badges.BadgesController")
+        f_inst = bc_cls.getDeclaredField("INSTANCE")
+        f_inst.setAccessible(True)
+        bc_inst = f_inst.get(None)
+        m_n = bc_cls.getDeclaredMethod("notifyBadgesChanged")
+        m_n.setAccessible(True)
+        m_n.invoke(bc_inst)
+    except Exception:
+        pass
     _notify_badges_changed(ctx)
 
 
@@ -407,7 +424,8 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     ch_doc = EMOJI_CHERRY_DEV if is_ch_dev else (EMOJI_CHERRY_EPIC if is_epic else EMOJI_CHERRY_STD)
     cherry_col = CHERRY_DEV_COL if is_ch_dev else (CHERRY_EPIC_COL if is_epic else CHERRY_STD_COL)
     etg_col = accent_color()
-    is_side_by_side = bool(has_ch and (etg_meta["is_custom"] or etg_meta["is_dev"]))
+    # Joint badges (like @arslan, creator of Cherrygram) show ONLY the inner combined icon in 3D view!
+    is_side_by_side = bool(has_ch and etg_meta["is_custom"] and not is_ch_dev)
 
     etg_back_num = f"#{etg_meta['num']}" if etg_meta.get("num") is not None else ""
     ch_back_num = f"#{ch_info['num']}" if (has_ch and ch_info.get("num") is not None) else ("Dev" if is_ch_dev else "")
@@ -461,7 +479,8 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     top_bar.addView(right_pills, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
     card.addView(top_bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-    # 3D Badge Header with volumetric scalloped backdrop & engraved BACK number on ALL badges!
+    # 3D Badge Header — NO backdrop halo in 3D view; native StarParticlesView for Custom/Epic/Dev!
+    badge_hdr_ref = [None]
     badge_java = ctx.get_java_class("com.ylway.tweaks.YiwayDualBadgeView")
     rp = None
     try:
@@ -470,7 +489,12 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
         pass
     if badge_java is not None:
         try:
-            if is_side_by_side:
+            if is_ch_dev and peer_uid == CHERRY_DEV_ID:
+                # @arslan: single inner Cherrygram dev badge without backdrop halo!
+                hdr = badge_java.createCombined3DHeader(
+                    act, account, int(EMOJI_CHERRY_DEV), int(CHERRY_DEV_COL), False, True, ch_back_num,
+                )
+            elif is_side_by_side:
                 hdr = badge_java.createSideBySideHeader(
                     act, account, int(etg_meta["doc_id"]), int(ch_doc),
                     int(etg_col), bool(etg_meta["is_custom"] or etg_meta["is_dev"]),
@@ -484,7 +508,6 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
                     f"{etg_back_num} {ch_back_num}".strip(),
                 )
             elif etg_meta["is_dev"]:
-                # Team members get their REAL system icon in 3D with volumetric halo & particles!
                 dev_doc = int(etg_meta["doc_id"]) if etg_meta.get("doc_id") else ETG_SUPPORTER_DOC
                 hdr = badge_java.createCombined3DHeader(
                     act, account, dev_doc, int(etg_col), False, True, etg_back_num,
@@ -496,10 +519,10 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
                     act, account, int(etg_meta["doc_id"]), int(etg_col), False, True, etg_back_num,
                 )
             else:
-                # Cherry-only: sparkles ONLY for Epic Blue, back number on ALL!
                 hdr = badge_java.createCombined3DHeader(
                     act, account, int(ch_doc), int(cherry_col), bool(is_epic), bool(is_epic), ch_back_num,
                 )
+            badge_hdr_ref[0] = hdr
             card.addView(hdr)
         except Exception as e:
             log(f"[ylwayTweaks:badge] 3D header warn: {e}")
@@ -557,19 +580,20 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
 
     # System / Developer team badges: NO Close button (swipe down anywhere outside 3D badge to close!)
     if etg_meta["is_dev"] and not has_ch:
-        sheet_ref[0] = present_clean_sheet(ctx.plugin, act, card, canvas_bg_color())
-        m3 = ctx.plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi")
-        if m3 is not None and sheet_ref[0] is not None:
+        host_view = card
+        if badge_java is not None:
             try:
                 from java.lang import Runnable as JRunnable
                 from ylway_pkg.ui_m3 import _keep
 
                 class _BDis(dynamic_proxy(JRunnable)):
                     def run(inner_self):
-                        sheet_ref[0].dismiss()
-                m3.attachHandleDragToDismiss(top_bar, card, _keep(_BDis()))
+                        if sheet_ref[0] is not None:
+                            sheet_ref[0].dismiss()
+                host_view = badge_java.wrapWithBadgeSwipeDismiss(act, card, badge_hdr_ref[0], _keep(_BDis()))
             except Exception:
                 pass
+        sheet_ref[0] = present_clean_sheet(ctx.plugin, act, host_view, canvas_bg_color())
         return
 
     # Inline expandable panel with smooth M3 Expressive animation!
@@ -688,30 +712,28 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
 
     expanded = [False]
     sec_btn_ref = [None]
-
-    def _morph_transition():
-        try:
-            tm = JClass.forName("android.transition.TransitionManager")
-            ts = JClass.forName("android.transition.TransitionSet").newInstance()
-            cb = JClass.forName("android.transition.ChangeBounds").newInstance()
-            fd = JClass.forName("android.transition.Fade").newInstance()
-            cb.setDuration(240)
-            fd.setDuration(200)
-            ts.addTransition(cb)
-            ts.addTransition(fd)
-            tm.getMethod("beginDelayedTransition", JClass.forName("android.view.ViewGroup"), JClass.forName("android.transition.Transition")).invoke(None, card, ts)
-        except Exception:
-            pass
+    measured_info_h = [0]
 
     def _toggle_info():
         expanded[0] = not expanded[0]
-        _morph_transition()
-        if expanded[0]:
-            info_box.setVisibility(View.VISIBLE)
-            sec_btn_ref[0].setText("Свернуть" if ru else "Hide")
+        if measured_info_h[0] <= 0:
+            try:
+                from android.view import View as _V
+                dm = act.getResources().getDisplayMetrics()
+                w_spec = _V.MeasureSpec.makeMeasureSpec(max(100, int(dm.widthPixels) - _dp(36)), _V.MeasureSpec.EXACTLY)
+                h_spec = _V.MeasureSpec.makeMeasureSpec(0, _V.MeasureSpec.UNSPECIFIED)
+                info_box.measure(w_spec, h_spec)
+                measured_info_h[0] = max(_dp(48), int(info_box.getMeasuredHeight()))
+            except Exception:
+                measured_info_h[0] = _dp(180)
+        if badge_java is not None:
+            try:
+                badge_java.animateExpandPanel(info_box, int(measured_info_h[0]), bool(expanded[0]))
+            except Exception:
+                info_box.setVisibility(View.VISIBLE if expanded[0] else View.GONE)
         else:
-            info_box.setVisibility(View.GONE)
-            sec_btn_ref[0].setText(sec_label_closed)
+            info_box.setVisibility(View.VISIBLE if expanded[0] else View.GONE)
+        sec_btn_ref[0].setText(("Свернуть" if ru else "Hide") if expanded[0] else sec_label_closed)
 
     sec_btn = _mk_btn(sec_label_closed, False, _toggle_info)
     sec_btn_ref[0] = sec_btn
@@ -719,27 +741,28 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     lp_s.topMargin = _dp(14)
     card.addView(sec_btn, lp_s)
 
-    # v0.3: NO Close/OK button at the bottom — keep ONLY Donate for custom/side-by-side badges!
+    # NO Close/OK button at the bottom — keep ONLY Donate for custom/side-by-side badges!
     if is_custom_or_side and not is_self:
         pri_btn = _mk_btn(ctx.tr("cb_donate"), True, lambda: (sheet_ref[0].dismiss(), _open_donations(frag, True)))
         lp_pr = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
         lp_pr.topMargin = _dp(8)
         card.addView(pri_btn, lp_pr)
 
-    sheet_ref[0] = present_clean_sheet(ctx.plugin, act, card, canvas_bg_color())
-    # Allow dragging down from the top bar (does NOT conflict with 3D badge rotation!)
-    m3 = ctx.plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi")
-    if m3 is not None and sheet_ref[0] is not None:
+    # Swipe down ANYWHERE outside the 3D badge rotates nothing & dismisses smoothly; inside 3D badge rotates!
+    host_view = card
+    if badge_java is not None:
         try:
             from java.lang import Runnable as JRunnable
             from ylway_pkg.ui_m3 import _keep
 
             class _BDis2(dynamic_proxy(JRunnable)):
                 def run(inner_self):
-                    sheet_ref[0].dismiss()
-            m3.attachHandleDragToDismiss(top_bar, card, _keep(_BDis2()))
+                    if sheet_ref[0] is not None:
+                        sheet_ref[0].dismiss()
+            host_view = badge_java.wrapWithBadgeSwipeDismiss(act, card, badge_hdr_ref[0], _keep(_BDis2()))
         except Exception:
             pass
+    sheet_ref[0] = present_clean_sheet(ctx.plugin, act, host_view, canvas_bg_color())
 
 
 class _SupporterAlertHook(MethodHook):
@@ -796,14 +819,34 @@ class _BadgeBulletinHook(MethodHook):
                 return
             tl_obj = None
             uid = 0
+            acc = int(frag.getCurrentAccount())
+            mc = MessagesController.getInstance(acc)
             try:
                 f_uid = frag.getClass().getDeclaredField("userId")
                 f_uid.setAccessible(True)
                 uid = int(f_uid.getLong(frag))
                 if uid > 0:
-                    tl_obj = MessagesController.getInstance(frag.getCurrentAccount()).getUser(JLong.valueOf(uid))
+                    tl_obj = mc.getUser(JLong.valueOf(uid))
             except Exception:
                 pass
+            # In group chats (e.g. @CherrygramSupport), ProfileActivity.userId is absent — match user from bulletin text!
+            if tl_obj is None:
+                raw_txt = str(args[1]).strip()
+                users_map = mc.getUsers()
+                if users_map is not None:
+                    it_keys = users_map.keySet().toArray() if hasattr(users_map, "keySet") else []
+                    for k in it_keys:
+                        u_cand = users_map.get(k)
+                        if u_cand is None:
+                            continue
+                        u_id = int(u_cand.id)
+                        if u_id not in _cherry_map and not _get_orig_etg_meta(u_id)["has_etg"]:
+                            continue
+                        fn = str(getattr(u_cand, "first_name", "") or "").strip()
+                        if fn and (raw_txt.startswith(fn + " ") or (len(fn) >= 3 and fn in raw_txt)):
+                            tl_obj = u_cand
+                            uid = u_id
+                            break
             if tl_obj is None or uid <= 0:
                 return
             ch_info = _cherry_map.get(uid)
@@ -818,18 +861,20 @@ class _BadgeBulletinHook(MethodHook):
             markers = (
                 "поддержал разработку", "поддержала разработку", "уникальный значок",
                 "supported extera", "supported the development", "unique badge",
-                "разработчик extera", "developer of extera",
+                "разработчик", "является разработчиком", "членом команды",
+                "is a developer", "is part of", "developer of",
             )
             matched = any(m in txt for m in markers)
-            # Also match custom $50 badge bulletins whose text is the user's custom caption!
             if not matched and len(args) >= 3 and args[2] is not None:
                 btn_txt = str(args[2]).lower()
                 if any(b in btn_txt for b in ("подробн", "open", "details", "узнать")):
                     matched = True
-            if not matched and etg_meta.get("doc_id"):
+            if not matched:
                 try:
                     doc_id = int(args[0].id) if args[0] is not None else 0
-                    if doc_id in (etg_meta["doc_id"], EMOJI_DUAL_STD, EMOJI_DUAL_EPIC, EMOJI_CHERRY_STD, EMOJI_CHERRY_EPIC, EMOJI_CHERRY_DEV):
+                    if doc_id in (EMOJI_DUAL_STD, EMOJI_DUAL_EPIC, EMOJI_CHERRY_STD, EMOJI_CHERRY_EPIC, EMOJI_CHERRY_DEV, ETG_SUPPORTER_DOC):
+                        matched = True
+                    elif etg_meta.get("doc_id") and doc_id == etg_meta["doc_id"]:
                         matched = True
                 except Exception:
                     pass
