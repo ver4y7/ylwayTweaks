@@ -555,17 +555,26 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
         apply_press_scale(ctx.plugin, btn)
         return btn
 
-    # System / Developer team badges: ONLY 3D icon + role/caption + Close button!
+    # System / Developer team badges: NO Close button (swipe down anywhere outside 3D badge to close!)
     if etg_meta["is_dev"] and not has_ch:
-        close_only = _mk_btn(ctx.tr("close"), True, lambda: sheet_ref[0].dismiss())
-        lp_cl = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        lp_cl.topMargin = _dp(16)
-        card.addView(close_only, lp_cl)
         sheet_ref[0] = present_clean_sheet(ctx.plugin, act, card, canvas_bg_color())
+        m3 = ctx.plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+        if m3 is not None and sheet_ref[0] is not None:
+            try:
+                from java.lang import Runnable as JRunnable
+                from ylway_pkg.ui_m3 import _keep
+
+                class _BDis(dynamic_proxy(JRunnable)):
+                    def run(inner_self):
+                        sheet_ref[0].dismiss()
+                m3.attachHandleDragToDismiss(top_bar, card, _keep(_BDis()))
+            except Exception:
+                pass
         return
 
     # Inline expandable panel with smooth M3 Expressive animation!
     is_custom_or_side = bool(is_side_by_side or etg_meta["is_custom"])
+    is_cherry_only = bool(has_ch and not etg_meta["has_etg"])
     if is_self:
         sec_label_closed = "Ваши возможности" if ru else "Your perks"
     else:
@@ -573,7 +582,7 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
 
     info_box = LinearLayout(act)
     info_box.setOrientation(LinearLayout.VERTICAL)
-    info_box.setPadding(_dp(8), _dp(8), _dp(8), _dp(8))
+    info_box.setPadding(_dp(10), _dp(10), _dp(10), _dp(10))
     ib_bg = GradientDrawable()
     ib_bg.setCornerRadius(_dpf(18))
     ib_bg.setColor(surface_color())
@@ -581,7 +590,50 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     info_box.setVisibility(View.GONE)
 
     populated = False
-    if badge_java is not None:
+    # Dedicated Cherrygram support info table (matching Cherrygram Support sheet!)
+    if is_cherry_only:
+        if is_ch_dev:
+            ch_txt = (
+                "Создатель / команда разработки Cherrygram (@arsLan).\n"
+                "Официальный разработчик клиента."
+                if ru else
+                "Creator / developer team of Cherrygram (@arsLan)."
+            )
+        else:
+            ch_txt = (
+                "Варианты поддержки Cherrygram:\n\n"
+                "• Classic — $3 / €3 / 300₽ (5.3 GRAM)\n"
+                "  1. Значок Cherrygram рядом с ником\n"
+                "  2. Компактное меню сообщения\n"
+                "  3. Панель папок внизу экрана\n\n"
+                "• Epic — $6 / €6 / 600₽ (10.6 GRAM)\n"
+                "  1. Эпический значок Cherrygram\n"
+                "  2. Кнопка «Маркетплейс подарков»\n"
+                "  3. Фильтр сообщений\n"
+                "  4. Меню сообщения «в стиле iOS»\n\n"
+                "Подтверждение платежа: @arsLan\n"
+                "950+ человек уже поддержали проект."
+                if ru else
+                "Cherrygram Support tiers:\n\n"
+                "• Classic — $3 / €3 / 300₽ (5.3 GRAM)\n"
+                "  1. Cherrygram badge next to your name\n"
+                "  2. Compact message menu\n"
+                "  3. Bottom folders bar\n\n"
+                "• Epic — $6 / €6 / 600₽ (10.6 GRAM)\n"
+                "  1. Epic Cherrygram badge\n"
+                "  2. Gifts Marketplace drawer button\n"
+                "  3. Message filter\n"
+                "  4. iOS-style message menu\n\n"
+                "Send receipt to @arsLan • 950+ supporters."
+            )
+        ctv = TextView(act)
+        ctv.setText(ch_txt)
+        ctv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.0)
+        ctv.setTextColor(text_primary())
+        ctv.setPadding(_dp(8), _dp(6), _dp(8), _dp(6))
+        info_box.addView(ctv)
+        populated = True
+    elif badge_java is not None:
         try:
             if is_custom_or_side and not is_self:
                 populated = bool(badge_java.populateNativeHowToGet(info_box, act, rp, bool(etg_meta["is_custom"])))
@@ -637,43 +689,57 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     expanded = [False]
     sec_btn_ref = [None]
 
-    def _smooth_transition():
+    def _morph_transition():
         try:
             tm = JClass.forName("android.transition.TransitionManager")
-            tm.getMethod("beginDelayedTransition", JClass.forName("android.view.ViewGroup")).invoke(None, card)
+            ts = JClass.forName("android.transition.TransitionSet").newInstance()
+            cb = JClass.forName("android.transition.ChangeBounds").newInstance()
+            fd = JClass.forName("android.transition.Fade").newInstance()
+            cb.setDuration(240)
+            fd.setDuration(200)
+            ts.addTransition(cb)
+            ts.addTransition(fd)
+            tm.getMethod("beginDelayedTransition", JClass.forName("android.view.ViewGroup"), JClass.forName("android.transition.Transition")).invoke(None, card, ts)
         except Exception:
             pass
 
     def _toggle_info():
         expanded[0] = not expanded[0]
-        _smooth_transition()
+        _morph_transition()
         if expanded[0]:
-            info_box.setAlpha(0.0)
-            info_box.setScaleY(0.92)
             info_box.setVisibility(View.VISIBLE)
-            info_box.animate().alpha(1.0).scaleY(1.0).setDuration(260).start()
-            sec_btn_ref[0].setText(ctx.tr("ok"))
+            sec_btn_ref[0].setText("Свернуть" if ru else "Hide")
         else:
             info_box.setVisibility(View.GONE)
             sec_btn_ref[0].setText(sec_label_closed)
 
     sec_btn = _mk_btn(sec_label_closed, False, _toggle_info)
     sec_btn_ref[0] = sec_btn
-    if is_self:
-        pri_btn = _mk_btn(ctx.tr("close"), True, lambda: sheet_ref[0].dismiss())
-    elif is_custom_or_side:
-        pri_btn = _mk_btn(ctx.tr("cb_donate"), True, lambda: (sheet_ref[0].dismiss(), _open_donations(frag, True)))
-    else:
-        pri_btn = _mk_btn(ctx.tr("ok"), True, lambda: sheet_ref[0].dismiss())
-
     lp_s = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
     lp_s.topMargin = _dp(14)
     card.addView(sec_btn, lp_s)
-    lp_pr = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-    lp_pr.topMargin = _dp(8)
-    card.addView(pri_btn, lp_pr)
+
+    # v0.3: NO Close/OK button at the bottom — keep ONLY Donate for custom/side-by-side badges!
+    if is_custom_or_side and not is_self:
+        pri_btn = _mk_btn(ctx.tr("cb_donate"), True, lambda: (sheet_ref[0].dismiss(), _open_donations(frag, True)))
+        lp_pr = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        lp_pr.topMargin = _dp(8)
+        card.addView(pri_btn, lp_pr)
 
     sheet_ref[0] = present_clean_sheet(ctx.plugin, act, card, canvas_bg_color())
+    # Allow dragging down from the top bar (does NOT conflict with 3D badge rotation!)
+    m3 = ctx.plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+    if m3 is not None and sheet_ref[0] is not None:
+        try:
+            from java.lang import Runnable as JRunnable
+            from ylway_pkg.ui_m3 import _keep
+
+            class _BDis2(dynamic_proxy(JRunnable)):
+                def run(inner_self):
+                    sheet_ref[0].dismiss()
+            m3.attachHandleDragToDismiss(top_bar, card, _keep(_BDis2()))
+        except Exception:
+            pass
 
 
 class _SupporterAlertHook(MethodHook):

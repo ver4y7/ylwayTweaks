@@ -2,7 +2,7 @@
   "schema": 3,
   "plugin_id": "ylwayTweaks",
   "author": "@ylway",
-  "version": "0.2",
+  "version": "0.3",
   "target_etg": "13.4.6",
   "repo": {
     "provider": "github",
@@ -11,14 +11,14 @@
     "branch": "main"
   },
   "loader": {
-    "version": "0.2",
+    "version": "0.3",
     "asset": "ylwayTweaks.elyx",
     "url": "https://github.com/ver4y7/ylwayTweaks/releases/latest"
   },
   "tweaks": [
     {
       "id": "background",
-      "version": "0.2",
+      "version": "0.3",
       "section": "bg",
       "title": "Background",
       "title_ru": "Фон",
@@ -42,15 +42,15 @@
     },
     {
       "id": "badge",
-      "version": "0.2",
+      "version": "0.3",
       "section": "ui",
       "title": "Badge",
       "title_ru": "Значок",
       "desc": "Cherrygram badges, Epic tiers, Custom $50 badges & 3D showcase",
       "desc_ru": "Значки Cherrygram, Epic-уровни, Custom $50 бейджи и 3D-окно",
       "package": "store/tweaks/badge.zip",
-      "size_bytes": 10579,
-      "sha256": "e65a332995aa9bc0375572bf4e0a8bebe7c9503b7575ecff8fe2a2872ba5df58"
+      "size_bytes": 11599,
+      "sha256": "cb6280aa6ceccaf3c8ed61fd1b5b7f947db02b4a5c8feb2b70cdae9116998830"
     },
     {
       "id": "photo",
@@ -66,15 +66,15 @@
     },
     {
       "id": "pill",
-      "version": "0.2",
+      "version": "0.3",
       "section": "ui",
       "title": "Pill",
       "title_ru": "Таблетка",
       "desc": "Moves Pill Stack from search bar into the main header",
       "desc_ru": "Перенос Pill Stack из поиска в шапку главного экрана",
       "package": "store/tweaks/pill.zip",
-      "size_bytes": 15362,
-      "sha256": "041d842d16fbd3db9167caeae7fa9540408d4b686efef6844c5e21299f09574a"
+      "size_bytes": 16326,
+      "sha256": "a84ca3e6f1732d1a0454c0835c73bedf34709a821f64a02b9cc2959ae6167fb7"
     },
     {
       "id": "marquee",
@@ -195,6 +195,30 @@
       "package": "store/tweaks/bot_login.zip",
       "size_bytes": 21427,
       "sha256": "41669777800025728858786cca4b9ac506b0d1a01b9c8760548931bb336db813"
+    },
+    {
+      "id": "player",
+      "version": "0.3",
+      "section": "ui",
+      "title": "Vanilla Player",
+      "title_ru": "Vanilla Player",
+      "desc": "Forces default Telegram music player everywhere in exteraGram 13.4.6",
+      "desc_ru": "Включает стандартный плеер Telegram везде в exteraGram 13.4.6",
+      "package": "store/tweaks/player.zip",
+      "size_bytes": 1844,
+      "sha256": "a25b44b09b9639b5103115335469a443bae91ef52283dd6ec4e9e52d419a571b"
+    },
+    {
+      "id": "translate",
+      "version": "0.3",
+      "section": "tools",
+      "title": "PSTranslate",
+      "title_ru": "PSTranslate",
+      "desc": "Auto-translate plugin settings (Bing + Google with cache)",
+      "desc_ru": "Автоперевод настроек плагинов (Bing + Google с кэшем)",
+      "package": "store/tweaks/translate.zip",
+      "size_bytes": 15100,
+      "sha256": "15c11f172af06b5740d744ed8dc625d7d0b7a49d3d0bb46c4a933ac5542d69db"
     }
   ]
 }

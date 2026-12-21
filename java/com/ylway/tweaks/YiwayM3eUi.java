@@ -846,6 +846,236 @@ public final class YiwayM3eUi {
         return v;
     }
 
+    /**
+     * M3 Expressive wavy circular progress indicator (like Material 3 Expressive loading ring).
+     */
+    public static View createM3WavyProgress(Context ctx, final int accentColor) {
+        final View v = new View(ctx) {
+            private float phase = 0f;
+            private float progress = 1f;
+            private ValueAnimator spinAnim;
+            private final android.graphics.Paint trackP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Paint arcP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Path wavePath = new android.graphics.Path();
+
+            {
+                trackP.setStyle(android.graphics.Paint.Style.STROKE);
+                trackP.setStrokeWidth(YiwayDexBridge.dpf(3.2f));
+                trackP.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                arcP.setStyle(android.graphics.Paint.Style.STROKE);
+                arcP.setStrokeWidth(YiwayDexBridge.dpf(3.6f));
+                arcP.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            }
+
+            @Override
+            protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                if (spinAnim == null) {
+                    spinAnim = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2.0));
+                    spinAnim.setDuration(1400L);
+                    spinAnim.setRepeatCount(ValueAnimator.INFINITE);
+                    spinAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+                    spinAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                        @Override
+                        public void onAnimationUpdate(ValueAnimator a) {
+                            phase = (Float) a.getAnimatedValue();
+                            invalidate();
+                        }
+                    });
+                    spinAnim.start();
+                }
+            }
+
+            @Override
+            protected void onDetachedFromWindow() {
+                if (spinAnim != null) {
+                    spinAnim.cancel();
+                    spinAnim = null;
+                }
+                super.onDetachedFromWindow();
+            }
+
+            @Override
+            protected void onDraw(android.graphics.Canvas c) {
+                super.onDraw(c);
+                float cx = getWidth() / 2f;
+                float cy = getHeight() / 2f;
+                float r = Math.min(cx, cy) - YiwayDexBridge.dpf(4.5f);
+                if (r <= 2f) return;
+
+                int bgTrack = Color.argb(65, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
+                trackP.setColor(bgTrack);
+                arcP.setColor(accentColor);
+
+                // Subtle static background arc
+                android.graphics.RectF oval = new android.graphics.RectF(cx - r, cy - r, cx + r, cy + r);
+                c.drawArc(oval, -90f, 360f, false, trackP);
+
+                // Wavy M3 Expressive rotating arc (240° sweep)
+                wavePath.reset();
+                int steps = 48;
+                float startAng = (float) Math.toDegrees(phase) - 90f;
+                float sweepDeg = 235f * Math.max(0.15f, Math.min(1f, progress));
+                float amp = YiwayDexBridge.dpf(1.85f);
+                for (int i = 0; i <= steps; i++) {
+                    double deg = startAng + (sweepDeg * i / (float) steps);
+                    double rad = Math.toRadians(deg);
+                    float wr = r + (float) Math.sin(rad * 10.0 - phase * 2.0) * amp;
+                    float px = cx + (float) Math.cos(rad) * wr;
+                    float py = cy + (float) Math.sin(rad) * wr;
+                    if (i == 0) wavePath.moveTo(px, py);
+                    else wavePath.lineTo(px, py);
+                }
+                c.drawPath(wavePath, arcP);
+            }
+        };
+        int sz = YiwayDexBridge.dp(34f);
+        v.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
+        return v;
+    }
+
+    /**
+     * Shows a pill toast DIRECTLY OVER a BottomSheet/Dialog window so it's never hidden behind it!
+     */
+    public static void showOverlayToast(Object dialogOrSheet, String message, boolean isError) {
+        if (message == null || message.isEmpty()) return;
+        try {
+            android.view.Window win = null;
+            if (dialogOrSheet instanceof android.app.Dialog) {
+                win = ((android.app.Dialog) dialogOrSheet).getWindow();
+            }
+            if (win == null) return;
+            final ViewGroup decor = (ViewGroup) win.getDecorView();
+            final Context ctx = decor.getContext();
+            final TextView tv = new TextView(ctx);
+            tv.setText(message);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
+            tv.setTypeface(Typeface.DEFAULT_BOLD);
+            int bgCol = isError ? 0xFFE53935 : resolveAccentColor();
+            tv.setTextColor(resolveContrastOnColor(bgCol));
+            tv.setPadding(YiwayDexBridge.dp(18f), YiwayDexBridge.dp(10f), YiwayDexBridge.dp(18f), YiwayDexBridge.dp(10f));
+            GradientDrawable gd = new GradientDrawable();
+            gd.setCornerRadius(YiwayDexBridge.dpf(20f));
+            gd.setColor(bgCol);
+            tv.setBackground(gd);
+            if (Build.VERSION.SDK_INT >= 21) {
+                tv.setElevation(YiwayDexBridge.dpf(18f));
+            }
+            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
+            );
+            lp.bottomMargin = YiwayDexBridge.dp(34f);
+            tv.setAlpha(0f);
+            tv.setTranslationY(YiwayDexBridge.dpf(18f));
+            decor.addView(tv, lp);
+            tv.animate().alpha(1f).translationY(0f).setDuration(190L).start();
+            tv.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    tv.animate().alpha(0f).translationY(YiwayDexBridge.dpf(12f)).setDuration(200L).withEndAction(new Runnable() {
+                        @Override
+                        public void run() {
+                            try { decor.removeView(tv); } catch (Throwable ignored) {}
+                        }
+                    }).start();
+                }
+            }, 2200L);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Smooth 70% peek -> 100% fullscreen (fills status bar!) -> 70% -> dismiss sheet drag handler.
+     */
+    public static void attachTwoStageSheetDrag(
+            final View dragTarget,
+            final View sheetContainer,
+            final int peekHeightPx,
+            final int fullHeightPx,
+            final Runnable onDismiss
+    ) {
+        if (dragTarget == null || sheetContainer == null) return;
+        dragTarget.setClickable(true);
+        dragTarget.setOnTouchListener(new View.OnTouchListener() {
+            private float downRawY = 0f;
+            private int startH = peekHeightPx;
+            private float startTy = 0f;
+            private boolean dragging = false;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent ev) {
+                int action = ev.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    downRawY = ev.getRawY();
+                    startH = sheetContainer.getHeight() > 0 ? sheetContainer.getHeight() : peekHeightPx;
+                    startTy = sheetContainer.getTranslationY();
+                    dragging = true;
+                    sheetContainer.animate().cancel();
+                    if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                    return true;
+                } else if (action == MotionEvent.ACTION_MOVE && dragging) {
+                    float dy = ev.getRawY() - downRawY;
+                    int targetH = startH - Math.round(dy);
+                    if (targetH > peekHeightPx) {
+                        int clampedH = Math.min(fullHeightPx, targetH);
+                        ViewGroup.LayoutParams lp = sheetContainer.getLayoutParams();
+                        if (lp != null) {
+                            lp.height = clampedH;
+                            sheetContainer.setLayoutParams(lp);
+                        }
+                        sheetContainer.setTranslationY(0f);
+                    } else {
+                        ViewGroup.LayoutParams lp = sheetContainer.getLayoutParams();
+                        if (lp != null && lp.height != peekHeightPx) {
+                            lp.height = peekHeightPx;
+                            sheetContainer.setLayoutParams(lp);
+                        }
+                        sheetContainer.setTranslationY(Math.max(0f, peekHeightPx - targetH));
+                    }
+                    return true;
+                } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && dragging) {
+                    dragging = false;
+                    float dy = ev.getRawY() - downRawY;
+                    int curH = sheetContainer.getHeight();
+                    float curTy = sheetContainer.getTranslationY();
+                    if (curTy > YiwayDexBridge.dpf(105f) || (startH <= peekHeightPx + 10 && dy > YiwayDexBridge.dpf(120f))) {
+                        sheetContainer.animate().translationY(Math.max(curH, YiwayDexBridge.dpf(400f))).setDuration(190L)
+                                .withEndAction(onDismiss).start();
+                    } else if (dy < -YiwayDexBridge.dpf(45f) && startH < fullHeightPx - 10) {
+                        animateHeight(sheetContainer, curH, fullHeightPx);
+                        sheetContainer.animate().translationY(0f).setDuration(180L).start();
+                    } else if (dy > YiwayDexBridge.dpf(45f) && startH >= fullHeightPx - 40) {
+                        animateHeight(sheetContainer, curH, peekHeightPx);
+                        sheetContainer.animate().translationY(0f).setDuration(180L).start();
+                    } else {
+                        sheetContainer.animate().translationY(0f).setDuration(180L).start();
+                    }
+                    return true;
+                }
+                return false;
+            }
+        });
+    }
+
+    private static void animateHeight(final View v, int from, int to) {
+        ValueAnimator a = ValueAnimator.ofInt(from, to);
+        a.setDuration(220L);
+        a.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+        a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator anim) {
+                ViewGroup.LayoutParams lp = v.getLayoutParams();
+                if (lp != null) {
+                    lp.height = (Integer) anim.getAnimatedValue();
+                    v.setLayoutParams(lp);
+                }
+            }
+        });
+        a.start();
+    }
+
     private static void applyNavVisuals(GroupState st, int surface, int accent, int textPrimary) {
         int onAccent = resolveContrastOnColor(accent);
         float baseR = YiwayDexBridge.dpf(14f);

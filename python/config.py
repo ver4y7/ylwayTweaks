@@ -5,7 +5,7 @@ import os
 import time
 
 PLUGIN_ID = "ylwayTweaks"
-PLUGIN_VERSION = "0.2"
+PLUGIN_VERSION = "0.3"
 DEFAULT_GH_OWNER = "ver4y7"
 DEFAULT_GH_REPO = "ylwayTweaks"
 DEFAULT_GH_BRANCH = "main"
@@ -59,6 +59,13 @@ DEFAULTS = {
     "mod_messages_enabled": True,
     "mod_security_enabled": True,
     "mod_bot_login_enabled": False,
+    "mod_player_enabled": True,
+    "mod_translate_enabled": False,
+    "player_hide_card": True,
+    "player_separate_styles": True,
+    "player_force_telegram": True,
+    "pill_pos_x_pct": 50,
+    "pill_pos_y_pct": 8,
 
     # Background (unified: Async + Foreground Service + Exterium Hibernation)
     "bg_mode": 3,                    # 0=Ping, 1=Hook, 2=Service, 3=Hybrid

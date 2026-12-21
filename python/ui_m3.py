@@ -520,6 +520,35 @@ def make_custom_row(create_view_fn):
 # MD3 BottomSheet Builder (Clean 28dp rounded top + floating handle + 1s live ticks!)
 # ==============================================================================
 
+def show_sheet_toast(plugin, sheet, message: str, is_error: bool = False):
+    """Shows a floating pill toast DIRECTLY OVER an open BottomSheet so it's never hidden behind it."""
+    m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if plugin else None
+    if m3 is not None and sheet is not None:
+        try:
+            m3.showOverlayToast(sheet, str(message), bool(is_error))
+            return
+        except Exception:
+            pass
+    try:
+        if is_error:
+            BulletinHelper.show_error(str(message), get_last_fragment())
+        else:
+            BulletinHelper.show_success(str(message), get_last_fragment())
+    except Exception:
+        pass
+
+
+def make_wavy_progress(plugin, ctx, color=None):
+    m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if plugin else None
+    if m3 is not None:
+        try:
+            return m3.createM3WavyProgress(ctx, int(_i32(accent_color() if color is None else color)))
+        except Exception:
+            pass
+    from android.widget import ProgressBar
+    return ProgressBar(ctx)
+
+
 def make_morph_checkbox(plugin, ctx, checked: bool, on_toggle):
     """M3 Expressive morphing checkbox (rounded square -> scalloped cookie with animated checkmark)."""
     m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if plugin else None
@@ -852,15 +881,11 @@ class M3SheetBuilder:
         card = LinearLayout(ctx)
         card.setOrientation(LinearLayout.VERTICAL)
 
-        # Rounded-bottom (28dp outer) header that can ALSO be dragged downward to dismiss!
+        # A1: Flat top header (NO bottom corners!) — fills cleanly up under the status bar when expanded
         hdr = LinearLayout(ctx)
         hdr.setOrientation(LinearLayout.VERTICAL)
-        hdr.setPadding(_dp(20), _dp(18), _dp(18), _dp(14))
-        hdr_bg = GradientDrawable()
-        r28 = _dpf(28.0)
-        hdr_bg.setColor(_i32(hdr_col))
-        hdr_bg.setCornerRadii([r28, r28, r28, r28, r28, r28, r28, r28])
-        hdr.setBackground(hdr_bg)
+        hdr.setPadding(_dp(20), _dp(18), _dp(18), _dp(16))
+        hdr.setBackgroundColor(_i32(hdr_col))
 
         title_row = LinearLayout(ctx)
         title_row.setOrientation(LinearLayout.HORIZONTAL)
@@ -880,9 +905,7 @@ class M3SheetBuilder:
             lp_v.leftMargin = _dp(8)
             title_row.addView(ver_pill, lp_v)
 
-        # Spacer pushes the enable toggle to the right edge of the header
-        spacer = View(ctx)
-        title_row.addView(spacer, LinearLayout.LayoutParams(0, 1, 1.0))
+        title_row.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1.0))
 
         body_wrap_ref = [None]
 
@@ -927,13 +950,21 @@ class M3SheetBuilder:
             hdr.addView(s_tv, lp_s)
         card.addView(hdr, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-        # Smooth gradient transition below the rounded header
+        # A1: Smooth gradient transition + convex 28dp TOP corners on the settings container below header!
         m3 = self.plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if self.plugin else None
         if m3 is not None:
             try:
-                card.addView(m3.createGradientFade(ctx, int(_i32(hdr_col)), 12.0, True))
+                card.addView(m3.createGradientFade(ctx, int(_i32(hdr_col)), 10.0, True))
             except Exception:
                 pass
+
+        body_shell = LinearLayout(ctx)
+        body_shell.setOrientation(LinearLayout.VERTICAL)
+        r28 = _dpf(28.0)
+        bs_bg = GradientDrawable()
+        bs_bg.setColor(_i32(bg_col))
+        bs_bg.setCornerRadii([r28, r28, r28, r28, 0.0, 0.0, 0.0, 0.0])
+        body_shell.setBackground(bs_bg)
 
         scroll = ScrollView(ctx)
         scroll.setVerticalScrollBarEnabled(False)
@@ -942,7 +973,7 @@ class M3SheetBuilder:
 
         content = LinearLayout(ctx)
         content.setOrientation(LinearLayout.VERTICAL)
-        content.setPadding(_dp(12), _dp(2), _dp(12), _dp(4))
+        content.setPadding(_dp(12), _dp(12), _dp(12), _dp(28))
         body_wrap_ref[0] = content
 
         visible_groups = [g for g in self._groups if g["items"]]
@@ -968,38 +999,45 @@ class M3SheetBuilder:
         scroll_inner.addView(content, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         _apply_enabled_state(init_on, animate=False)
 
-        close_btn = TextView(ctx)
-        close_btn.setText(tr("close"))
-        close_btn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15)
-        close_btn.setTypeface(Typeface.DEFAULT_BOLD)
-        close_btn.setGravity(Gravity.CENTER)
-        acc = accent_color()
-        close_btn.setTextColor(contrast_on(acc))
-        c_bg = GradientDrawable()
-        c_bg.setCornerRadius(_dpf(22))
-        c_bg.setColor(acc)
-        close_btn.setBackground(c_bg)
-        close_btn.setPadding(0, _dp(13), 0, _dp(13))
-        close_btn.setClickable(True)
-        close_btn.setOnClickListener(make_click(lambda _v: self.dismiss()))
-        apply_press_scale(self.plugin, close_btn)
-        lp_btn = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        lp_btn.setMargins(_dp(12), _dp(12), _dp(12), _dp(20))
-        scroll_inner.addView(close_btn, lp_btn)
+        # Bottom breathing space + "End" pill (NO Close button — swipe down to dismiss!)
+        end_pill = TextView(ctx)
+        end_pill.setText("End")
+        end_pill.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5)
+        end_pill.setTypeface(Typeface.DEFAULT_BOLD)
+        end_pill.setTextColor(text_secondary())
+        end_pill.setGravity(Gravity.CENTER)
+        end_pill.setPadding(_dp(16), _dp(6), _dp(16), _dp(6))
+        ep_bg = GradientDrawable()
+        ep_bg.setCornerRadius(_dpf(14))
+        ep_bg.setColor(surface_color())
+        end_pill.setBackground(ep_bg)
+        lp_ep = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+        lp_ep.gravity = Gravity.CENTER_HORIZONTAL
+        lp_ep.topMargin = _dp(12)
+        lp_ep.bottomMargin = _dp(28)
+        scroll_inner.addView(end_pill, lp_ep)
 
         scroll.addView(scroll_inner, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        card.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        body_shell.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
+        card.addView(body_shell, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
 
-        self._sheet = present_clean_sheet(self.plugin, ctx, card, bg_col, on_dismiss=self._stop_ticker)
-        # Allow dragging DOWN anywhere on the header card to dismiss smoothly!
+        self._sheet = present_clean_sheet(self.plugin, ctx, card, hdr_col, on_dismiss=self._stop_ticker)
+        # A4: Two-stage 70% peek -> 100% fullscreen (fills status bar!) -> 70% -> dismiss drag on header!
         if m3 is not None and self._sheet is not None:
             try:
-                outer_root = card.getParent()
-                if outer_root is not None:
-                    class _HdrDis(dynamic_proxy(JRunnable)):
-                        def run(inner_self):
-                            self.dismiss()
-                    m3.attachHandleDragToDismiss(hdr, outer_root, _keep(_HdrDis()))
+                dm = ctx.getResources().getDisplayMetrics()
+                screen_h = int(dm.heightPixels)
+                peek_h = int(screen_h * 0.70)
+                full_h = screen_h
+                lp_c = card.getLayoutParams()
+                if lp_c is not None:
+                    lp_c.height = peek_h
+                    card.setLayoutParams(lp_c)
+
+                class _HdrDis(dynamic_proxy(JRunnable)):
+                    def run(inner_self):
+                        self.dismiss()
+                m3.attachTwoStageSheetDrag(hdr, card, peek_h, full_h, _keep(_HdrDis()))
             except Exception:
                 pass
         self._start_ticker()

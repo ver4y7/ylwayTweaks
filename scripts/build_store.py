@@ -18,20 +18,22 @@ OLD_MODS = ROOT / "python" / "modules"
 OUT_STORE = ROOT / "store" / "tweaks"
 CATALOG = ROOT / "catalog.json"
 
-STORE_VERSION = "0.2"
+STORE_VERSION = "0.3"
 OWNER = "ver4y7"
 REPO = "ylwayTweaks"
 BRANCH = "main"
 
 TWEAK_VERSIONS = {
-    "background": "0.2",
-    "badge": "0.2",
+    "background": "0.3",
+    "badge": "0.3",
     "export": "0.2",
     "photo": "0.2",
-    "pill": "0.2",
+    "pill": "0.3",
     "messages": "0.2",
     "zwy": "0.2",
     "bot_login": "0.1",
+    "player": "0.3",
+    "translate": "0.3",
 }
 
 # (id, section, title_en, title_ru, desc_en, desc_ru, old_file_if_wrapped, key_prefix_map, extra_assets)
@@ -96,6 +98,14 @@ SPECS = [
      "Log in to bot accounts using their API token (native DEX)",
      "Вход в аккаунт бота по API-токену (нативный DEX)",
      None, None, ["botlogin.dex"]),
+    ("player", "ui", "Vanilla Player", "Vanilla Player",
+     "Forces default Telegram music player everywhere in exteraGram 13.4.6",
+     "Включает стандартный плеер Telegram везде в exteraGram 13.4.6",
+     None, None, []),
+    ("translate", "tools", "PSTranslate", "PSTranslate",
+     "Auto-translate plugin settings (Bing + Google with cache)",
+     "Автоперевод настроек плагинов (Bing + Google с кэшем)",
+     None, None, ["pst_core.py"]),
 ]
 
 
@@ -151,6 +161,10 @@ def main():
                     dex_file = ROOT / "assets" / "dex" / ex
                     if dex_file.is_file():
                         _zip_write_bytes(zf, ex, dex_file.read_bytes())
+                elif ex.endswith(".py"):
+                    py_file = SRC_TWEAKS / tid / ex
+                    if py_file.is_file():
+                        _zip_write_bytes(zf, ex, py_file.read_bytes())
                 elif ex == "gpp":
                     gpp_root = ROOT / "assets" / "gpp"
                     if gpp_root.is_dir():

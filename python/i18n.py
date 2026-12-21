@@ -147,6 +147,10 @@ STRINGS = {
         "t_security_desc": "Phishing & tracker protection (lazy mmap index / Lite mode)",
         "t_bot_login_title": "Bot Login",
         "t_bot_login_desc": "Log in to bot accounts using their API token (native DEX)",
+        "t_player_title": "Vanilla Player",
+        "t_player_desc": "Forces default Telegram music player everywhere in exteraGram 13.4.6",
+        "t_translate_title": "PSTranslate",
+        "t_translate_desc": "Auto-translate plugin settings (Bing + Google with cache)",
 
         # Badge sheet strings (brand/tier words always English!)
         "cb_arrow_label": "Arrow",
@@ -280,6 +284,10 @@ STRINGS = {
         "t_security_desc": "Защита от фишинга и трекеров (ленивый mmap-индекс / Lite)",
         "t_bot_login_title": "Bot Login",
         "t_bot_login_desc": "Вход в аккаунт бота по API-токену (нативный DEX)",
+        "t_player_title": "Vanilla Player",
+        "t_player_desc": "Включает стандартный плеер Telegram везде в exteraGram 13.4.6",
+        "t_translate_title": "PSTranslate",
+        "t_translate_desc": "Автоперевод настроек плагинов (Bing + Google с кэшем)",
 
         # Badge sheet strings: Custom, Epic, exteraGram & Cherrygram stay English per spec!
         "cb_arrow_label": "Стрелка",
