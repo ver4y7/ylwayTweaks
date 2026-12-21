@@ -356,14 +356,25 @@ def present_clean_sheet(plugin, act, card_view, bg_col: int, on_dismiss=None):
     # Tapping transparent area around handle_zone (above card) also dismisses cleanly
     outer.setOnClickListener(make_click(lambda _v: sheet.dismiss()))
     card_view.setClickable(True)
-    if on_dismiss is not None:
-        class _Dis(dynamic_proxy(DialogInterface.OnDismissListener)):
-            def onDismiss(self, _d):
+    # Track active sheet stack so toasts ALWAYS render over the topmost open BottomSheet!
+    if plugin is not None:
+        if not hasattr(plugin, "_sheet_stack"):
+            plugin._sheet_stack = []
+        plugin._sheet_stack.append(sheet)
+
+    class _Dis(dynamic_proxy(DialogInterface.OnDismissListener)):
+        def onDismiss(self, _d):
+            if plugin is not None and hasattr(plugin, "_sheet_stack"):
+                try:
+                    plugin._sheet_stack.remove(sheet)
+                except ValueError:
+                    pass
+            if on_dismiss is not None:
                 try:
                     on_dismiss()
                 except Exception:
                     pass
-        sheet.setOnDismissListener(_keep(_Dis()))
+    sheet.setOnDismissListener(_keep(_Dis()))
     sheet.show()
     # Strip once more after show/layout in case BottomSheet re-applies padding / swipe flag
     if m3 is not None:
@@ -371,6 +382,7 @@ def present_clean_sheet(plugin, act, card_view, bg_col: int, on_dismiss=None):
             m3.stripBottomSheetChrome(sheet, int(_i32(bg_col)))
         except Exception:
             pass
+    sheet._ylway_handle_zone = handle_zone
     return sheet
 
 
@@ -521,11 +533,16 @@ def make_custom_row(create_view_fn):
 # ==============================================================================
 
 def show_sheet_toast(plugin, sheet, message: str, is_error: bool = False):
-    """Shows a floating pill toast DIRECTLY OVER an open BottomSheet so it's never hidden behind it."""
+    """Shows a floating pill toast DIRECTLY OVER the topmost open BottomSheet so it's never hidden behind it."""
+    target = sheet
+    if target is None and plugin is not None:
+        stack = getattr(plugin, "_sheet_stack", None)
+        if stack:
+            target = stack[-1]
     m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if plugin else None
-    if m3 is not None and sheet is not None:
+    if m3 is not None and target is not None:
         try:
-            m3.showOverlayToast(sheet, str(message), bool(is_error))
+            m3.showOverlayToast(target, str(message), bool(is_error))
             return
         except Exception:
             pass
@@ -794,7 +811,7 @@ class M3SheetBuilder:
                     if on_change:
                         on_change(val)
                 self.refresh_live()
-                BulletinHelper.show_success(tr("saved"), get_last_fragment())
+                show_sheet_toast(self.plugin, self._sheet, tr("saved"))
                 if d is not None:
                     d.dismiss()
 
@@ -1011,24 +1028,37 @@ class M3SheetBuilder:
         card.addView(body_shell, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
 
         self._sheet = present_clean_sheet(self.plugin, ctx, card, hdr_col, on_dismiss=self._stop_ticker)
-        # A4: Two-stage 70% peek -> 100% fullscreen (fills status bar!) -> 70% -> dismiss drag on header!
+        # Dynamic height: wrap_content capped at 70% screen height -> 100% fullscreen (fills status bar!) -> peek -> fast swipe dismiss!
         if m3 is not None and self._sheet is not None:
             try:
+                from android.view import View as _V
+                from org.telegram.messenger import AndroidUtilities
                 dm = ctx.getResources().getDisplayMetrics()
+                screen_w = int(dm.widthPixels)
                 screen_h = int(dm.heightPixels)
-                peek_h = int(screen_h * 0.70)
+                cap_h = int(screen_h * 0.70)
+                sb_h = int(AndroidUtilities.statusBarHeight)
+                # Measure natural content height so short sheets stay compact!
+                w_spec = _V.MeasureSpec.makeMeasureSpec(screen_w, _V.MeasureSpec.EXACTLY)
+                h_spec = _V.MeasureSpec.makeMeasureSpec(0, _V.MeasureSpec.UNSPECIFIED)
+                hdr.measure(w_spec, h_spec)
+                scroll_inner.measure(w_spec, h_spec)
+                natural_h = int(hdr.getMeasuredHeight()) + int(scroll_inner.getMeasuredHeight()) + _dp(18)
+                peek_h = min(max(_dp(210), natural_h), cap_h)
                 full_h = screen_h
                 lp_c = card.getLayoutParams()
                 if lp_c is not None:
                     lp_c.height = peek_h
                     card.setLayoutParams(lp_c)
 
+                handle_zone = getattr(self._sheet, "_ylway_handle_zone", None)
+
                 class _HdrDis(dynamic_proxy(JRunnable)):
                     def run(inner_self):
                         self.dismiss()
-                m3.attachTwoStageSheetDrag(hdr, card, peek_h, full_h, _keep(_HdrDis()))
-            except Exception:
-                pass
+                m3.attachTwoStageSheetDrag(hdr, card, handle_zone, sb_h, int(hdr.getPaddingTop()), peek_h, full_h, _keep(_HdrDis()))
+            except Exception as e:
+                log(f"[ylwayTweaks] dynamic sheet height warn: {e}")
         self._start_ticker()
         return self._sheet
 

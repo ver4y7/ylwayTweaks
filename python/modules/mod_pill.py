@@ -1,12 +1,16 @@
 # -*- coding: utf-8 -*-
 """
-Пилл (Pill Stack to Header).
-Uses bundled pillstack.dex — lazy-loaded ONLY when enabled (zero startup cost!).
+Pill (Pill Stack to Header) v0.4.
+- Uses bundled pillstack.dex — lazy-loaded ONLY when enabled (zero startup cost!).
+- Maps X% (0-100%) and Y% (0-100%) percentage sliders directly to screen-aware dp offsets.
+- Immediately calls Main.pyFlushConfigFull() on every change & on AppEvent.RESUME so theme
+  switches, chat returns, and fragment recreations never break positioning!
 """
-from android_utils import log
+from android_utils import log, run_on_ui_thread
 from org.telegram.messenger import ApplicationLoader
 
-from ..i18n import get_lang
+from ylway_pkg.i18n import get_lang
+from ylway_pkg.ui_m3 import show_sheet_toast
 
 MOD_ID = "pill"
 ENABLED_KEY = "mod_pill_enabled"
@@ -21,26 +25,83 @@ _cls = [None]
 _loaded = [False]
 
 
-def _sync_prefs(ctx):
+def _pct_to_offsets(ctx):
+    """Converts 0..100% sliders into concrete dp offsets for PillStack Main."""
+    app = ApplicationLoader.applicationContext
+    w_dp, h_dp = 392.0, 820.0
+    try:
+        dm = app.getResources().getDisplayMetrics()
+        dens = max(1.0, float(dm.density))
+        w_dp = float(dm.widthPixels) / dens
+        h_dp = float(dm.heightPixels) / dens
+    except Exception:
+        pass
+    x_pct = max(0, min(100, ctx.config.get_int("pill_pos_x_pct", 50)))
+    y_pct = max(0, min(100, ctx.config.get_int("pill_pos_y_pct", 8)))
+    fine_x = ctx.config.get_int("pill_offset_dp", 0)
+    fine_y = ctx.config.get_int("pill_offset_top_dp", 0)
+
+    # Map X% (0..100) across safe header width (left edge to right edge)
+    usable_w = max(80.0, w_dp - 120.0)
+    off_x = int(round((x_pct / 100.0) * usable_w)) + int(fine_x)
+    off_r = int(round(((100 - x_pct) / 100.0) * usable_w)) - int(fine_x)
+    # Map Y% (0..100) across header/screen range (-12..max)
+    usable_h = max(60.0, h_dp * 0.25)
+    off_y = int(round((y_pct / 100.0) * usable_h)) + int(fine_y)
+    return off_x, max(0, off_r), off_y
+
+
+def _flush_dex_config(full: bool = True):
+    entry = _cls[0]
+    if entry is None or not _loaded[0]:
+        return
+    names = ("pyFlushConfigFull", "pyFlushConfig") if full else ("pyFlushConfig", "pyFlushConfigFull")
+    for mn in names:
+        try:
+            m = entry.getDeclaredMethod(mn)
+            m.setAccessible(True)
+            m.invoke(None)
+            return
+        except Exception:
+            pass
+
+
+def _sync_prefs(ctx, flush: bool = True, full: bool = True):
     try:
         sp = ApplicationLoader.applicationContext.getSharedPreferences(PREFS_NAME, 0)
         ed = sp.edit()
         for k in ("hide_title", "expanded_only", "align_right"):
             ed.putBoolean(k, ctx.config.get_bool(f"pill_{k}", False))
-        for k in ("offset_dp", "offset_top_dp", "offset_right_dp"):
-            ed.putInt(k, ctx.config.get_int(f"pill_{k}", 0))
-        ed.apply()
-    except Exception:
-        pass
+        off_x, off_r, off_y = _pct_to_offsets(ctx)
+        ed.putInt("offset_dp", off_x)
+        ed.putInt("offset_right_dp", off_r)
+        ed.putInt("offset_top_dp", off_y)
+        ed.commit()
+        if flush:
+            run_on_ui_thread(lambda: _flush_dex_config(full=full))
+    except Exception as e:
+        log(f"[ylwayTweaks:pill] sync warn: {e}")
 
 
 def get_status_badge(ctx) -> str:
     return "ON" if _loaded[0] else ""
 
 
+def on_app_event(ctx, event_type):
+    if not _loaded[0] or not ctx.config.get_bool(ENABLED_KEY, False):
+        return
+    try:
+        ev_s = str(event_type).upper()
+        if "START" in ev_s or "RESUME" in ev_s:
+            _sync_prefs(ctx, flush=True, full=True)
+    except Exception:
+        pass
+
+
 def enable(ctx):
-    _sync_prefs(ctx)
+    _sync_prefs(ctx, flush=False)
     if _loaded[0]:
+        _flush_dex_config(full=True)
         return
     try:
         cl = ctx.load_bundled_dex("pillstack.dex")
@@ -49,7 +110,6 @@ def enable(ctx):
         entry = cl.loadClass(ENTRY_CLASS)
         _cls[0] = entry
         invoked = False
-        # PillStack Main.load() is a 0-arg static method!
         for mname in ("load", "init", "enable"):
             try:
                 m = entry.getDeclaredMethod(mname)
@@ -73,7 +133,8 @@ def enable(ctx):
             log("[ylwayTweaks:pill] ERROR: no load()/init() method invoked!")
             return
         _loaded[0] = True
-        log("[ylwayTweaks:pill] pillstack.dex loaded & activated")
+        _sync_prefs(ctx, flush=True, full=True)
+        log("[ylwayTweaks:pill] pillstack.dex loaded & flushed")
     except Exception as e:
         log(f"[ylwayTweaks:pill] load warn: {e}")
 
@@ -98,11 +159,26 @@ def on_unload(ctx):
 
 def build_settings(ctx, sheet):
     ru = get_lang() == "ru"
-    _s = lambda _v=None: _sync_prefs(ctx)
+    _s = lambda _v=None: _sync_prefs(ctx, flush=True, full=True)
     sheet.new_group("Положение Pill Stack (% экрана)" if ru else "Pill Stack Position (% of screen)")
-    sheet.add_switch("pill_hide_title", "Скрывать заголовок" if ru else "Hide title", "Убирает название «exteraGram» рядом с таблеткой" if ru else "Hides the main title next to the pill", default=False, on_change=_s)
-    sheet.add_switch("pill_expanded_only", "Только при развёрнутой шапке" if ru else "Expanded header only", "Показывать только когда шапка полностью раскрыта" if ru else "Show only when header is fully expanded", default=False, on_change=_s)
-    sheet.add_switch("pill_align_right", "Выравнивать вправо" if ru else "Align right", "Прижимает таблетку к правому краю" if ru else "Aligns pill to the right edge", default=False, on_change=_s)
+    sheet.add_switch(
+        "pill_hide_title",
+        "Скрывать заголовок" if ru else "Hide title",
+        "Убирает название «exteraGram» рядом с таблеткой" if ru else "Hides the main title next to the pill",
+        default=False, on_change=_s,
+    )
+    sheet.add_switch(
+        "pill_expanded_only",
+        "Только при развёрнутой шапке" if ru else "Expanded header only",
+        "Показывать только когда шапка полностью раскрыта" if ru else "Show only when header is fully expanded",
+        default=False, on_change=_s,
+    )
+    sheet.add_switch(
+        "pill_align_right",
+        "Выравнивать вправо" if ru else "Align right",
+        "Прижимает таблетку к правому краю" if ru else "Aligns pill to the right edge",
+        default=False, on_change=_s,
+    )
 
     def _add_pct_slider(key: str, label: str, default_val: int):
         from android.widget import SeekBar, LinearLayout as _LL, TextView as _TV
@@ -136,17 +212,18 @@ def build_settings(ctx, sheet):
             sb.setProgress(cur)
 
             class _L(dynamic_proxy(SeekBar.OnSeekBarChangeListener)):
-                def onProgressChanged(self, _sbar, prog, _user):
+                def onProgressChanged(self, _sbar, prog, from_user):
                     p = int(prog)
                     val_tv.setText(f"{p}%")
-                    ctx.config.set(key, p)
-                    _sync_prefs(ctx)
+                    if from_user:
+                        ctx.config.set(key, p)
+                        _sync_prefs(ctx, flush=True, full=False)
 
                 def onStartTrackingTouch(self, _sbar):
                     pass
 
                 def onStopTrackingTouch(self, _sbar):
-                    pass
+                    _sync_prefs(ctx, flush=True, full=True)
 
             sb.setOnSeekBarChangeListener(_L())
             lp = _LL.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
@@ -160,3 +237,13 @@ def build_settings(ctx, sheet):
     _add_pct_slider("pill_pos_y_pct", "Позиция Y (вертикаль)" if ru else "Position Y (vertical)", 8)
     sheet.add_input("pill_offset_dp", "Точное смещение X (dp)" if ru else "Fine X offset (dp)", default="0", numeric=True, on_change=_s)
     sheet.add_input("pill_offset_top_dp", "Точное смещение Y (dp)" if ru else "Fine Y offset (dp)", default="0", numeric=True, on_change=_s)
+    sheet.new_group()
+    sheet.add_action(
+        "Применить положение сейчас" if ru else "Reapply position now",
+        "Перечитывает координаты X/Y и переприкрепляет Pill Stack" if ru else "Flushes X/Y coordinates and re-attaches Pill Stack",
+        on_click=lambda: (
+            _sync_prefs(ctx, flush=True, full=True),
+            show_sheet_toast(ctx.plugin, None, "Применено" if ru else "Applied"),
+        ),
+        accent=True,
+    )

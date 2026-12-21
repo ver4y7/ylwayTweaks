@@ -28,13 +28,13 @@ TWEAK_VERSIONS = {
     "badge": "0.3",
     "export": "0.3",
     "photo": "0.2",
-    "pill": "0.3",
+    "pill": "0.4",
     "messages": "0.2",
     "zwy": "0.2",
     "bot_login": "0.1",
     "shortcuts": "0.3",
-    "player": "0.3",
-    "translate": "0.3",
+    "player": "0.4",
+    "translate": "0.4",
 }
 
 # (id, section, title_en, title_ru, desc_en, desc_ru, old_file_if_wrapped, key_prefix_map, extra_assets)

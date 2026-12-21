@@ -247,7 +247,7 @@ def _open_export_sheet(ctx, peer_id=None):
     ru = ctx.get_lang() == "ru"
     items = _discover_plugins()
     if not items:
-        BulletinHelper.show_info("Плагины не найдены" if ru else "No plugins found", frag)
+        ctx.plugin.show_toast("Плагины не найдены" if ru else "No plugins found")
         return
 
     selected = {it["id"]: False for it in items}
@@ -393,11 +393,11 @@ def _open_export_sheet(ctx, peer_id=None):
     def _do_export():
         chosen = [it for it in items if selected.get(it["id"])]
         if not chosen:
-            BulletinHelper.show_info("Выбери хотя бы 1 плагин" if ru else "Pick at least 1 plugin", get_last_fragment())
+            ctx.plugin.show_toast("Выбери хотя бы 1 плагин" if ru else "Pick at least 1 plugin")
             return
         if sheet_ref[0] is not None:
             sheet_ref[0].dismiss()
-        BulletinHelper.show_info("Упаковка .ypkg…" if ru else "Packing .ypkg…", get_last_fragment())
+        ctx.plugin.show_toast("Упаковка .ypkg…" if ru else "Packing .ypkg…")
 
         def _bg():
             try:
@@ -462,9 +462,9 @@ def _open_import_picker(ctx):
             def _bg():
                 try:
                     info = _import_file(p)
-                    run_on_ui_thread(lambda: BulletinHelper.show_success(f"Импортировано: {info}", get_last_fragment()))
+                    run_on_ui_thread(lambda: ctx.plugin.show_toast(f"Импортировано: {info}"))
                 except Exception as e:
-                    run_on_ui_thread(lambda: BulletinHelper.show_error(str(e), get_last_fragment()))
+                    run_on_ui_thread(lambda: ctx.plugin.show_toast(str(e), is_error=True))
             run_on_queue(_bg, GLOBAL_QUEUE, 0)
 
     cb = _Pick()

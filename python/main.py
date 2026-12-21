@@ -79,6 +79,7 @@ from .ui_m3 import (
     make_pill_button,
     make_section_header,
     make_switch_view,
+    show_sheet_toast,
     surface_color,
     text_primary,
     text_secondary,
@@ -270,8 +271,9 @@ class _ActionBarMenuHook(MethodHook):
                     more = menu.addItem(9701, R.drawable.ic_ab_other)
                     more.setContentDescription("Menu")
                 plugin_ref = self.plugin
-                # Direct OnClickListener avoids broken ActionBarMenuItemDelegate in ETG 13.4.6!
-                more.setOnClickListener(make_click(lambda v: plugin_ref._show_overflow_menu(v)))
+                plugin_ref._more_menu_item = more
+                # Native TG ActionBarMenuItem submenu — rebuilt right before toggleSubMenu() so items stay dynamic!
+                more.setOnClickListener(make_click(lambda _v, m=more: plugin_ref._show_native_overflow_menu(m)))
 
             root = param.getResult()
             if root is not None:
@@ -332,6 +334,24 @@ class YiwayTweaksPlugin(BasePlugin):
         self._tel_runnable = None
         self._startup_baseline_pss = 0.0
         self._startup_baseline_temp = 0.0
+        self._sheet_stack = []
+        self._installed_cache = None
+        self._catalog_cache = None
+        self._more_menu_item = None
+
+    def show_toast(self, message: str, is_error: bool = False):
+        """Shows toast OVER active BottomSheet when one is open, else native Bulletin."""
+        run_on_ui_thread(lambda: show_sheet_toast(self, None, str(message), is_error=bool(is_error)))
+
+    def _get_installed(self, force: bool = False) -> dict:
+        if force or self._installed_cache is None:
+            self._installed_cache = load_installed(self.config.get_store_dir())
+        return self._installed_cache
+
+    def _get_catalog(self, force: bool = False) -> dict:
+        if force or self._catalog_cache is None:
+            self._catalog_cache = load_cached_catalog(self.config.get_store_dir())
+        return self._catalog_cache
 
     def _find_res_file(self, filename: str):
         try:
@@ -552,14 +572,26 @@ class YiwayTweaksPlugin(BasePlugin):
         self._install_header_menu_hook()
 
         store_dir = self.config.get_store_dir()
-        installed = load_installed(store_dir)
+        installed = self._get_installed(force=True)
         self._capture_startup_baseline(installed)
+        tel = self.get_java_class("com.ylway.tweaks.YiwayTelemetry")
+        if tel is not None:
+            try:
+                tel.startBackground(self.ctx.get_app_context())
+            except Exception:
+                pass
         for tid, meta in installed.items():
             self._load_tweak_module(tid, meta)
         self.log(f"ylwayTweaks v{PLUGIN_VERSION} store loader ready ({len(self._loaded_mods)} installed)")
 
     def on_plugin_unload(self):
         self._stop_tel_ticker()
+        tel = self.get_java_class("com.ylway.tweaks.YiwayTelemetry")
+        if tel is not None:
+            try:
+                tel.stopBackground()
+            except Exception:
+                pass
         for tid in list(self._loaded_mods.keys()):
             self._unload_tweak_module(tid)
         if self._header_hook is not None:
@@ -686,7 +718,7 @@ class YiwayTweaksPlugin(BasePlugin):
         if not refs:
             return
         try:
-            installed = load_installed(self.config.get_store_dir())
+            installed = self._get_installed()
             active_n = sum(
                 1 for _t, (mod, _mc) in self._loaded_mods.items()
                 if self.config.get_bool(mod.ENABLED_KEY, True)
@@ -735,11 +767,11 @@ class YiwayTweaksPlugin(BasePlugin):
                     return
                 plugin_ref._update_telemetry_views()
                 if plugin_ref._tel_handler is not None:
-                    plugin_ref._tel_handler.postDelayed(inner_self, 2000)
+                    plugin_ref._tel_handler.postDelayed(inner_self, 5000)
 
         self._tel_runnable = _TelTick()
         _PROXY_KEEP.append(self._tel_runnable)
-        self._tel_handler.postDelayed(self._tel_runnable, 2000)
+        self._tel_handler.postDelayed(self._tel_runnable, 5000)
 
     def _stop_tel_ticker(self):
         if self._tel_handler is not None and self._tel_runnable is not None:
@@ -788,7 +820,7 @@ class YiwayTweaksPlugin(BasePlugin):
             self.config.set("telemetry_baseline_pss_mb", round(d["pss"], 1))
             self.config.set("telemetry_baseline_temp_c", round(d["temp"], 1))
             self.config.set("telemetry_baseline_ts", int(time.time()))
-            BulletinHelper.show_success(tr("tel_baseline_saved", pss=d["pss"]), get_last_fragment())
+            self.show_toast(tr("tel_baseline_saved", pss=d["pss"]))
             self._update_telemetry_views()
 
         sheet = M3SheetBuilder(self, act, tr("tel_title"), tr("tel_sub"))
@@ -906,21 +938,12 @@ class YiwayTweaksPlugin(BasePlugin):
             bs_bg.setCornerRadii([r28, r28, r28, r28, 0.0, 0.0, 0.0, 0.0])
             body_shell.setBackground(bs_bg)
 
-            # Give listView generous top/bottom padding so cards clear bottom nav bar!
+            # Give listView generous top/bottom padding via pure Java (ZERO Python JNI on layout/scroll!)
             nav_h_px = _dp(78)
             want_top = _dp(6)
             want_bot = nav_h_px + _dp(28)
             lv.setClipToPadding(False)
-            lv.setPadding(0, want_top, 0, want_bot)
-
-            class _KeepPad(dynamic_proxy(View.OnLayoutChangeListener)):
-                def onLayoutChange(inner_self, v, l, t, r, b, ol, ot, or_, ob):
-                    if v.getPaddingTop() != want_top or v.getPaddingBottom() < want_bot:
-                        v.setPadding(0, want_top, 0, max(want_bot, v.getPaddingBottom()))
-
-            kp = _KeepPad()
-            _PROXY_KEEP.append(kp)
-            lv.addOnLayoutChangeListener(kp)
+            m3.enforceListPadding(lv, want_top, want_bot)
 
             plugin_ref = self
 
@@ -1116,23 +1139,44 @@ class YiwayTweaksPlugin(BasePlugin):
         else:
             _do()
 
-    def _show_overflow_menu(self, anchor_view):
-        m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
-        installed = load_installed(self.config.get_store_dir())
+    def _show_native_overflow_menu(self, more_item):
+        """Native Telegram/exteraGram ActionBarMenuItem submenu (rebuilt dynamically before opening)."""
+        if more_item is None:
+            return
+        try:
+            more_item.removeAllSubItems()
+        except Exception:
+            try:
+                more_item.closeSubMenu()
+            except Exception:
+                pass
+        from org.telegram.messenger import R
+        installed = self._get_installed()
         is_sys = (get_lang_mode() == "sys")
+
+        ic_sel = getattr(R.drawable, "msg_select", R.drawable.ic_ab_other)
+        ic_del = getattr(R.drawable, "msg_delete", R.drawable.ic_ab_other)
+        ic_tr = getattr(R.drawable, "msg_translate", R.drawable.ic_ab_other)
+        ic_upd = getattr(R.drawable, "msg_retry", R.drawable.ic_ab_other)
+        ic_info = getattr(R.drawable, "msg_info", R.drawable.ic_ab_other)
+        ic_link = getattr(R.drawable, "msg_link", R.drawable.ic_ab_other)
 
         entries = []
         if self._current_tab == 0 and installed:
             all_sel = (len(self._selected_ids) >= len(installed))
-            entries.append((tr("menu_deselect_all") if all_sel else tr("menu_select_all"), "select_all", True, False))
+            entries.append((9801, ic_sel, tr("menu_deselect_all") if all_sel else tr("menu_select_all"), "select_all", False))
             if self._selected_ids:
-                entries.append((tr("menu_remove_selected", n=len(self._selected_ids)), "remove_sel", False, True))
-        entries.append((tr("menu_english") if is_sys else tr("menu_translate"), "translate", False, False))
-        entries.append((tr("menu_check_updates"), "refresh", False, False))
-        entries.append((tr("menu_status"), "status", False, False))
-        entries.append((tr("menu_open_github"), "github", False, False))
+                entries.append((9802, ic_del, tr("menu_remove_selected", n=len(self._selected_ids)), "remove_sel", True))
+        entries.append((9803, ic_tr, tr("menu_english") if is_sys else tr("menu_translate"), "translate", False))
+        entries.append((9804, ic_upd, tr("menu_check_updates"), "refresh", False))
+        entries.append((9805, ic_info, tr("menu_status"), "status", False))
+        entries.append((9806, ic_link, tr("menu_open_github"), "github", False))
 
         def _dispatch(action_key: str):
+            try:
+                more_item.closeSubMenu()
+            except Exception:
+                pass
             if action_key == "select_all":
                 self._select_all_or_clear()
             elif action_key == "remove_sel":
@@ -1147,43 +1191,24 @@ class YiwayTweaksPlugin(BasePlugin):
                 o, r, _ = self._gh_coords()
                 self._open_url(f"https://github.com/{o}/{r}")
 
-        if m3 is not None and anchor_view is not None:
-            labels = jarray(jclass("java.lang.String"))([e[0] for e in entries])
-            accents = jarray(jboolean)([e[2] for e in entries])
-            dangers = jarray(jboolean)([e[3] for e in entries])
+        for iid, icon_res, label, act_key, is_danger in entries:
+            sub = more_item.addSubItem(iid, icon_res, label)
+            if sub is not None:
+                if is_danger:
+                    try:
+                        sub.setColors(_i32(0xFFEF5350), _i32(0xFFEF5350))
+                    except Exception:
+                        pass
+                sub.setOnClickListener(make_click(lambda _v, k=act_key: _dispatch(k)))
 
-            class _Pick(dynamic_proxy(ValueCallback)):
-                def onReceiveValue(inner_self, idx):
-                    i = int(idx)
-                    if 0 <= i < len(entries):
-                        _dispatch(entries[i][1])
+        try:
+            more_item.toggleSubMenu()
+        except Exception as e:
+            log(f"[ylwayTweaks] toggleSubMenu warn: {e}")
 
-            cb = _Pick()
-            _PROXY_KEEP.append(cb)
-            m3.showM3PopupMenu(anchor_view, labels, accents, dangers, cb)
-            return
-
-        frag = get_last_fragment()
-        act = frag.getParentActivity() if frag else None
-        if act is None:
-            return
-        from android.widget import PopupMenu
-        pm = PopupMenu(act, anchor_view)
-        menu = pm.getMenu()
-        for i, (lbl, _k, _a, _d) in enumerate(entries):
-            menu.add(0, i, i, lbl)
-
-        class _ItemClick(dynamic_proxy(PopupMenu.OnMenuItemClickListener)):
-            def onMenuItemClick(inner_self, item):
-                i = int(item.getItemId())
-                if 0 <= i < len(entries):
-                    _dispatch(entries[i][1])
-                return True
-
-        listener = _ItemClick()
-        _PROXY_KEEP.append(listener)
-        pm.setOnMenuItemClickListener(listener)
-        pm.show()
+    def _show_overflow_menu(self, anchor_view):
+        if self._more_menu_item is not None:
+            self._show_native_overflow_menu(self._more_menu_item)
 
     def _toggle_language(self):
         nxt = "en" if get_lang_mode() == "sys" else "sys"
@@ -1210,6 +1235,7 @@ class YiwayTweaksPlugin(BasePlugin):
         def _bg():
             try:
                 cat = fetch_catalog(store_dir, o, r, b)
+                self._catalog_cache = cat
                 n = len(cat.get("tweaks") or [])
                 upd = check_updates_summary(store_dir, cat)
                 if notify:
@@ -1242,6 +1268,7 @@ class YiwayTweaksPlugin(BasePlugin):
                 if tid in self._loaded_mods:
                     self._unload_tweak_module(tid)
                 meta = install_tweak_from_github(store_dir, o, r, b, entry)
+                self._installed_cache = None
                 self._load_tweak_module(tid, meta)
                 name = self._tweak_title(meta)
                 ver = meta["version"]
@@ -1267,6 +1294,7 @@ class YiwayTweaksPlugin(BasePlugin):
             try:
                 self._unload_tweak_module(tid)
                 uninstall_tweak(self.config.get_store_dir(), tid)
+                self._installed_cache = None
                 self._module_errors.pop(tid, None)
                 BulletinHelper.show_success(tr("tweak_removed", name=name), get_last_fragment())
                 self._reload_ui()
@@ -1302,11 +1330,11 @@ class YiwayTweaksPlugin(BasePlugin):
                 self._module_errors.pop(tid, None)
             else:
                 mod.disable(mctx)
-            BulletinHelper.show_success(tr("applied"), get_last_fragment())
+            self.show_toast(tr("applied"))
             self._reload_ui()
         except Exception as e:
             self._module_errors[tid] = str(e)
-            BulletinHelper.show_error(tr("error_mod", name=tid, err=str(e)[:60]), get_last_fragment())
+            self.show_toast(tr("error_mod", name=tid, err=str(e)[:60]), is_error=True)
 
     def _open_tweak_sheet(self, tid: str, meta: dict):
         frag = get_last_fragment()
@@ -1784,8 +1812,8 @@ class YiwayTweaksPlugin(BasePlugin):
     def create_settings(self):
         self._sync_lang()
         store_dir = self.config.get_store_dir()
-        installed = load_installed(store_dir)
-        cat = load_cached_catalog(store_dir)
+        installed = self._get_installed()
+        cat = self._get_catalog()
         cat_tweaks = cat.get("tweaks") or []
         cat_map = {str(e.get("id", "")): e for e in cat_tweaks}
 

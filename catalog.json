@@ -25,8 +25,8 @@
       "desc": "Unified Async keep-alive, Foreground Service & plugin hibernation",
       "desc_ru": "Объединяет Async, Foreground Service и гибернацию плагинов",
       "package": "store/tweaks/background.zip",
-      "size_bytes": 5427,
-      "sha256": "9bfd6aa416c5ee535dc3fa133f6eccb18fa70911605c29bc2f2206fff10fc573"
+      "size_bytes": 5443,
+      "sha256": "ec5bf55d648ad491650e4739c7c113788aa61a84baad1d4fcaba07bab17925fa"
     },
     {
       "id": "download",
@@ -66,15 +66,15 @@
     },
     {
       "id": "pill",
-      "version": "0.3",
+      "version": "0.4",
       "section": "ui",
       "title": "Pill",
       "title_ru": "Таблетка",
       "desc": "Moves Pill Stack from search bar into the main header",
       "desc_ru": "Перенос Pill Stack из поиска в шапку главного экрана",
       "package": "store/tweaks/pill.zip",
-      "size_bytes": 16326,
-      "sha256": "a84ca3e6f1732d1a0454c0835c73bedf34709a821f64a02b9cc2959ae6167fb7"
+      "size_bytes": 17292,
+      "sha256": "b2910e87b36d103d836ad2906143cc55f7d682b21a45d411789165575e32b059"
     },
     {
       "id": "marquee",
@@ -121,8 +121,8 @@
       "desc": "Export/share .plugin, .elyx, .eaf & .ylwaypkg; import via file picker",
       "desc_ru": "Экспорт и отправка .plugin, .elyx, .eaf и .ylwaypkg; импорт через проводник",
       "package": "store/tweaks/export.zip",
-      "size_bytes": 6456,
-      "sha256": "ddde58b878240c6dee8113152af33cb9b32c4ec5e4fa2dad41663aa03f58830b"
+      "size_bytes": 6469,
+      "sha256": "4d6e6f06979eeece5e6b5d04af74c5edeef7b910e50321de16f93281a977228d"
     },
     {
       "id": "shortcuts",
@@ -133,8 +133,8 @@
       "desc": "In-app plugin shortcuts for menus & tg://shortcuts links",
       "desc_ru": "Ярлыки на плагины в меню exteraGram и ссылки tg://shortcuts",
       "package": "store/tweaks/shortcuts.zip",
-      "size_bytes": 9070,
-      "sha256": "1c86721a31dbe184c600a9985f624a7524022f6819d67dd9bb904b4e29145185"
+      "size_bytes": 9072,
+      "sha256": "05b6596090312d3b95bce5515a44d989af5520a895bdce51f129bbdde71fd66a"
     },
     {
       "id": "stickers",
@@ -198,27 +198,27 @@
     },
     {
       "id": "player",
-      "version": "0.3",
+      "version": "0.4",
       "section": "ui",
       "title": "Vanilla Player",
       "title_ru": "Vanilla Player",
       "desc": "Forces default Telegram music player everywhere in exteraGram 13.4.6",
       "desc_ru": "Включает стандартный плеер Telegram везде в exteraGram 13.4.6",
       "package": "store/tweaks/player.zip",
-      "size_bytes": 2051,
-      "sha256": "589aa01ecdc856bdc0f7f56b575313ad60653c2181cc6c23cca860c257a37334"
+      "size_bytes": 2041,
+      "sha256": "84a83a52062f48becc83022e0fdef32b835ea5a131c26fe3bd1b015352c7c93b"
     },
     {
       "id": "translate",
-      "version": "0.3",
+      "version": "0.4",
       "section": "tools",
       "title": "PSTranslate",
       "title_ru": "PSTranslate",
       "desc": "Auto-translate plugin settings (Bing + Google with cache)",
       "desc_ru": "Автоперевод настроек плагинов (Bing + Google с кэшем)",
       "package": "store/tweaks/translate.zip",
-      "size_bytes": 15644,
-      "sha256": "93ccccc5c8f097da9d707965dbd771a3e3977e1be067275a9cb43829648e1dac"
+      "size_bytes": 15636,
+      "sha256": "7b921414661d3209db4d015e42654c3136e3ccd59fd728b5322e0886d3d3814e"
     }
   ]
 }

@@ -270,7 +270,7 @@ def _pick_excluded(ctx):
         b.show()
     except Exception as e:
         log(f"[ylwayTweaks:background] excl picker warn: {e}")
-        BulletinHelper.show_error(f"Ошибка списка: {e}" if ru else f"Picker error: {e}", get_last_fragment())
+        ctx.plugin.show_toast(f"Ошибка списка: {e}" if ru else f"Picker error: {e}", is_error=True)
 
 
 def get_status_badge(ctx) -> str:

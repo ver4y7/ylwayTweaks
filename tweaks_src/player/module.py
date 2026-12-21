@@ -138,6 +138,6 @@ def build_settings(ctx, sheet):
     sheet.add_action(
         "Переустановить хуки" if ru else "Reapply hooks",
         f"Активных хуков: {len(_hooks)}" if ru else f"Active hooks: {len(_hooks)}",
-        on_click=lambda: (_install_hooks(ctx), run_on_ui_thread(lambda: BulletinHelper.show_success("Хуки обновлены" if ru else "Hooks reapplied", get_last_fragment()))),
+        on_click=lambda: (_install_hooks(ctx), run_on_ui_thread(lambda: ctx.plugin.show_toast("Хуки обновлены" if ru else "Hooks reapplied"))),
         accent=True,
     )

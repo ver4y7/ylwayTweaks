@@ -5,22 +5,109 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.BatteryManager;
 import android.os.Debug;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Process;
 import android.os.SystemClock;
 
 /**
- * Lightweight native telemetry helper for ylwayTweaks:
- * - Process total PSS RAM (MB)
- * - Java heap used/max (MB)
- * - Battery temperature (C) & level (%)
- * - Process CPU delta % estimator
+ * Non-blocking telemetry helper for ylwayTweaks:
+ * - Samples Debug.getMemoryInfo() / Battery / CPU strictly on a background HandlerThread
+ *   so the UI thread NEVER blocks on /proc/smaps_rollup or Binder IPC.
+ * - snapshot(ctx) returns the cached string in ~0.001ms.
  */
 public final class YiwayTelemetry {
+    private static final long REFRESH_MS = 5000L;
+
     private static volatile long lastCpuMs = -1L;
     private static volatile long lastWallMs = -1L;
     private static volatile float lastCpuPct = 0f;
+    private static volatile float cachedPssMb = 0f;
+    private static volatile String cachedSnapshot = "0.0|0.0|256|-1.0|-1|0.0";
+    private static volatile boolean bgStarted = false;
+    private static HandlerThread bgThread;
+    private static Handler bgHandler;
+    private static Context appCtx;
 
     private YiwayTelemetry() {}
+
+    public static void startBackground(Context ctx) {
+        if (ctx != null) {
+            appCtx = ctx.getApplicationContext();
+        }
+        if (bgStarted) return;
+        synchronized (YiwayTelemetry.class) {
+            if (bgStarted) return;
+            bgStarted = true;
+            bgThread = new HandlerThread("ylway_telemetry", Process.THREAD_PRIORITY_BACKGROUND);
+            bgThread.start();
+            bgHandler = new Handler(bgThread.getLooper());
+            bgHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    sampleNow(appCtx);
+                    if (bgHandler != null && bgStarted) {
+                        bgHandler.postDelayed(this, REFRESH_MS);
+                    }
+                }
+            });
+        }
+    }
+
+    public static void stopBackground() {
+        synchronized (YiwayTelemetry.class) {
+            bgStarted = false;
+            if (bgHandler != null) {
+                bgHandler.removeCallbacksAndMessages(null);
+                bgHandler = null;
+            }
+            if (bgThread != null) {
+                try { bgThread.quitSafely(); } catch (Throwable ignored) {}
+                bgThread = null;
+            }
+        }
+    }
+
+    public static void forceRefreshAsync(Context ctx) {
+        if (ctx != null) appCtx = ctx.getApplicationContext();
+        if (!bgStarted) {
+            startBackground(ctx);
+            return;
+        }
+        Handler h = bgHandler;
+        if (h != null) {
+            h.post(new Runnable() {
+                @Override
+                public void run() {
+                    sampleNow(appCtx);
+                }
+            });
+        }
+    }
+
+    private static void sampleNow(Context ctx) {
+        float pss = getProcessPssMb();
+        cachedPssMb = pss;
+        float heap = getJavaHeapUsedMb();
+        float hmax = getJavaHeapMaxMb();
+        float temp = -1f;
+        int batt = -1;
+        if (ctx != null) {
+            try {
+                Intent i = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                if (i != null) {
+                    int tenths = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1);
+                    if (tenths > 0) temp = tenths / 10f;
+                    int level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                    int scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                    if (level >= 0 && scale > 0) batt = Math.round(level * 100f / scale);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        float cpu = getProcessCpuPercent();
+        cachedSnapshot = String.format(java.util.Locale.US, "%.1f|%.1f|%.0f|%.1f|%d|%.1f", pss, heap, hmax, temp, batt, cpu);
+    }
 
     public static float getProcessPssMb() {
         try {
@@ -30,6 +117,10 @@ public final class YiwayTelemetry {
         } catch (Throwable ignored) {
             return getJavaHeapUsedMb();
         }
+    }
+
+    public static float getProcessPssMbCached() {
+        return cachedPssMb > 0f ? cachedPssMb : getJavaHeapUsedMb();
     }
 
     public static float getJavaHeapUsedMb() {
@@ -52,34 +143,14 @@ public final class YiwayTelemetry {
     public static float getBatteryTempC(Context ctx) {
         if (ctx == null) return -1f;
         try {
-            IntentFilter f = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
-            Intent i = ctx.registerReceiver(null, f);
+            Intent i = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             if (i != null) {
                 int tenths = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1);
-                if (tenths > 0) {
-                    return tenths / 10f;
-                }
+                if (tenths > 0) return tenths / 10f;
             }
         } catch (Throwable ignored) {
         }
         return -1f;
-    }
-
-    public static int getBatteryLevelPct(Context ctx) {
-        if (ctx == null) return -1;
-        try {
-            IntentFilter f = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
-            Intent i = ctx.registerReceiver(null, f);
-            if (i != null) {
-                int level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-                int scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
-                if (level >= 0 && scale > 0) {
-                    return Math.round(level * 100f / scale);
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return -1;
     }
 
     public static float getProcessCpuPercent() {
@@ -99,16 +170,13 @@ public final class YiwayTelemetry {
     }
 
     /**
-     * Compact snapshot string: "pssMb|heapUsedMb|heapMaxMb|tempC|battPct|cpuPct"
-     * Single reflection call from Python UI ticker for zero overhead!
+     * Instant non-blocking cached snapshot for UI thread:
+     * "pssMb|heapUsedMb|heapMaxMb|tempC|battPct|cpuPct"
      */
     public static String snapshot(Context ctx) {
-        float pss = getProcessPssMb();
-        float heap = getJavaHeapUsedMb();
-        float hmax = getJavaHeapMaxMb();
-        float temp = getBatteryTempC(ctx);
-        int batt = getBatteryLevelPct(ctx);
-        float cpu = getProcessCpuPercent();
-        return String.format(java.util.Locale.US, "%.1f|%.1f|%.0f|%.1f|%d|%.1f", pss, heap, hmax, temp, batt, cpu);
+        if (!bgStarted) {
+            startBackground(ctx);
+        }
+        return cachedSnapshot;
     }
 }

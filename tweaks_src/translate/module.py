@@ -132,6 +132,6 @@ def build_settings(ctx, sheet):
         on_click=lambda: (
             _unload_core(),
             _load_core(ctx),
-            run_on_ui_thread(lambda: BulletinHelper.show_success("Переводчик обновлён" if ru else "Translator reloaded", get_last_fragment())),
+            run_on_ui_thread(lambda: ctx.plugin.show_toast("Переводчик обновлён" if ru else "Translator reloaded")),
         ),
     )

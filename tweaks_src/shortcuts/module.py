@@ -809,7 +809,7 @@ def _open_shortcut_actions(ctx, idx: int, sheet_parent=None):
     s.add_action(
         "Поделиться ссылкой (tg://shortcuts)" if ru else "Share link (tg://shortcuts)",
         "",
-        on_click=lambda: (AndroidUtilities.addToClipboard(_generate_deeplink(sc)), BulletinHelper.show_success("Ссылка скопирована" if ru else "Link copied", get_last_fragment())),
+        on_click=lambda: (AndroidUtilities.addToClipboard(_generate_deeplink(sc)), ctx.plugin.show_toast("Ссылка скопирована" if ru else "Link copied")),
     )
     s.add_action(
         "Удалить ярлык" if ru else "Delete shortcut",
@@ -819,7 +819,7 @@ def _open_shortcut_actions(ctx, idx: int, sheet_parent=None):
             _save_shortcuts(ctx, items),
             _register_menus(ctx),
             s.dismiss(),
-            BulletinHelper.show_success("Ярлык удалён" if ru else "Shortcut deleted", get_last_fragment()),
+            ctx.plugin.show_toast("Ярлык удалён" if ru else "Shortcut deleted"),
         ),
         danger=True,
     )
@@ -981,5 +981,5 @@ def build_settings(ctx, sheet):
     sheet.add_action(
         "Быстрая ссылка: Каталог ylwayTweaks" if ru else "Quick link: ylwayTweaks Catalog",
         "tg://ylway?tab=catalog",
-        on_click=lambda: (AndroidUtilities.addToClipboard("tg://ylway?tab=catalog"), BulletinHelper.show_success("Ссылка скопирована" if ru else "Link copied", get_last_fragment())),
+        on_click=lambda: (AndroidUtilities.addToClipboard("tg://ylway?tab=catalog"), ctx.plugin.show_toast("Ссылка скопирована" if ru else "Link copied")),
     )
