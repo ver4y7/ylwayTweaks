@@ -973,7 +973,7 @@ class M3SheetBuilder:
 
         content = LinearLayout(ctx)
         content.setOrientation(LinearLayout.VERTICAL)
-        content.setPadding(_dp(12), _dp(12), _dp(12), _dp(28))
+        content.setPadding(_dp(12), _dp(12), _dp(12), _dp(48))
         body_wrap_ref[0] = content
 
         visible_groups = [g for g in self._groups if g["items"]]
@@ -999,26 +999,15 @@ class M3SheetBuilder:
         scroll_inner.addView(content, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         _apply_enabled_state(init_on, animate=False)
 
-        # Bottom breathing space + "End" pill (NO Close button — swipe down to dismiss!)
-        end_pill = TextView(ctx)
-        end_pill.setText("End")
-        end_pill.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5)
-        end_pill.setTypeface(Typeface.DEFAULT_BOLD)
-        end_pill.setTextColor(text_secondary())
-        end_pill.setGravity(Gravity.CENTER)
-        end_pill.setPadding(_dp(16), _dp(6), _dp(16), _dp(6))
-        ep_bg = GradientDrawable()
-        ep_bg.setCornerRadius(_dpf(14))
-        ep_bg.setColor(surface_color())
-        end_pill.setBackground(ep_bg)
-        lp_ep = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
-        lp_ep.gravity = Gravity.CENTER_HORIZONTAL
-        lp_ep.topMargin = _dp(12)
-        lp_ep.bottomMargin = _dp(28)
-        scroll_inner.addView(end_pill, lp_ep)
-
         scroll.addView(scroll_inner, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        body_shell.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
+        # Wrap ScrollView in elastic bottom "End" overscroll (wavy wheel -> convex accent End pill, spring back only!)
+        scroll_host = scroll
+        if m3 is not None:
+            try:
+                scroll_host = m3.createElasticScrollShell(ctx, scroll, False, None)
+            except Exception as e:
+                log(f"[ylwayTweaks] sheet elastic fallback: {e}")
+        body_shell.addView(scroll_host, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
         card.addView(body_shell, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
 
         self._sheet = present_clean_sheet(self.plugin, ctx, card, hdr_col, on_dismiss=self._stop_ticker)

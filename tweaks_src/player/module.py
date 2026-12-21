@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-Vanilla Player v0.3 — forces default Telegram music player everywhere in exteraGram 13.4.6
-(profiles, mini-player, now-playing card). Upgraded from shareui_vanillamusicplayer.
+Vanilla Player v0.3 — forces default Telegram music player everywhere in exteraGram 13.4.6.
+Verified directly against NowPlayingController.java in classes3.dex:
+- isSeparateStylesSupported() -> boolean
+- shouldShowCard(NowPlayingCardData) -> boolean
+- DebugConfig.getForceCompactSavedMusic() -> boolean
 """
 from android_utils import log, run_on_ui_thread
 from base_plugin import MethodHook
@@ -27,22 +30,31 @@ class _AlwaysTrueHook(MethodHook):
     def before_hooked_method(self, param):
         if not self.ctx.config.get_bool(ENABLED_KEY, True):
             return
-        if not self.ctx.config.get_bool(self.pref_key, True):
+        if not (self.ctx.config.get_bool(self.pref_key, True) or self.ctx.config.get_bool("player_force_telegram", True)):
             return
         param.setResult(JBoolean.TRUE)
 
 
-class _AlwaysFalseHook(MethodHook):
-    def __init__(self, ctx, pref_key):
+class _ShouldShowCardHook(MethodHook):
+    def __init__(self, ctx):
         self.ctx = ctx
-        self.pref_key = pref_key
 
     def before_hooked_method(self, param):
         if not self.ctx.config.get_bool(ENABLED_KEY, True):
             return
-        if not self.ctx.config.get_bool(self.pref_key, True):
+        if not self.ctx.config.get_bool("player_hide_card", True):
             return
-        param.setResult(JBoolean.FALSE)
+        if self.ctx.config.get_bool("player_force_telegram", True):
+            param.setResult(JBoolean.FALSE)
+            return
+        try:
+            card_data = param.args[0] if param.args else None
+            if card_data is not None:
+                dto = card_data.getNowPlayingDTO()
+                if dto is not None and str(dto.getPlatform()) == "TELEGRAM":
+                    param.setResult(JBoolean.FALSE)
+        except Exception:
+            param.setResult(JBoolean.FALSE)
 
 
 def _install_hooks(ctx):
@@ -50,25 +62,34 @@ def _install_hooks(ctx):
         return
     try:
         ctrl = find_class("com.exteragram.messenger.nowplaying.NowPlayingController")
-        if ctrl is None:
+        if ctrl is not None:
+            cls = ctrl.getClass() if not hasattr(ctrl, "getDeclaredMethods") else ctrl
+            for mn, hk in (
+                ("isSeparateStylesSupported", _AlwaysTrueHook(ctx, "player_separate_styles")),
+                ("shouldShowCard", _ShouldShowCardHook(ctx)),
+            ):
+                try:
+                    res = ctx.plugin.hook_all_methods(cls, mn, hk)
+                    if res:
+                        _hooks.extend(res if isinstance(res, (list, tuple, set)) else [res])
+                except Exception as e:
+                    log(f"[ylwayTweaks:player] hook {mn} skip: {e}")
+        else:
             log("[ylwayTweaks:player] NowPlayingController not found")
-            return
-        cls = ctrl.getClass()
-        for mn, hk in (
-            ("isSeparateStylesSupported", _AlwaysTrueHook(ctx, "player_separate_styles")),
-            ("shouldShowCard", _AlwaysFalseHook(ctx, "player_hide_card")),
-            ("isCardEnabled", _AlwaysFalseHook(ctx, "player_hide_card")),
-            ("isNowPlayingEnabled", _AlwaysFalseHook(ctx, "player_force_telegram")),
-        ):
-            try:
-                res = ctx.plugin.hook_all_methods(cls, mn, hk)
-                if res:
-                    _hooks.extend(res if isinstance(res, (list, tuple, set)) else [res])
-            except Exception as e:
-                log(f"[ylwayTweaks:player] hook {mn} skip: {e}")
-        log(f"[ylwayTweaks:player] installed {len(_hooks)} hooks")
     except Exception as e:
-        log(f"[ylwayTweaks:player] init warn: {e}")
+        log(f"[ylwayTweaks:player] NowPlayingController warn: {e}")
+
+    try:
+        dbg = find_class("com.exteragram.messenger.debug.DebugConfig")
+        if dbg is not None:
+            dcls = dbg.getClass() if not hasattr(dbg, "getDeclaredMethods") else dbg
+            res = ctx.plugin.hook_all_methods(dcls, "getForceCompactSavedMusic", _AlwaysTrueHook(ctx, "player_force_telegram"))
+            if res:
+                _hooks.extend(res if isinstance(res, (list, tuple, set)) else [res])
+    except Exception as e:
+        log(f"[ylwayTweaks:player] DebugConfig hook skip: {e}")
+
+    log(f"[ylwayTweaks:player] installed {len(_hooks)} hooks")
 
 
 def get_status_badge(ctx) -> str:
@@ -104,19 +125,19 @@ def build_settings(ctx, sheet):
     sheet.add_switch(
         "player_separate_styles",
         "Раздельные стили плеера" if ru else "Enable separate player styles",
-        "Разблокирует системный переключатель стиля плеера для 13.4.6" if ru else "Unlocks separate style support on exteraGram 13.4.6",
+        "Включает isSeparateStylesSupported() для exteraGram 13.4.6" if ru else "Enables isSeparateStylesSupported() on exteraGram 13.4.6",
         default=True,
     )
     sheet.add_switch(
         "player_force_telegram",
         "Принудительно везде стиль Telegram" if ru else "Force Telegram style everywhere",
-        "Скрывает кастомный плеер exteraGram там, где обычный тумблер не срабатывает" if ru else "Overrides exteraGram player even where built-in toggle fails",
+        "Скрывает даже сторонние карточки (Spotify / Last.fm) и включает компактный стиль" if ru else "Hides external Now Playing cards too & forces compact Telegram style",
         default=True,
     )
     sheet.new_group()
     sheet.add_action(
         "Переустановить хуки" if ru else "Reapply hooks",
-        "Обновляет перехваты для текущего сеанса" if ru else "Re-attaches hooks for this session",
+        f"Активных хуков: {len(_hooks)}" if ru else f"Active hooks: {len(_hooks)}",
         on_click=lambda: (_install_hooks(ctx), run_on_ui_thread(lambda: BulletinHelper.show_success("Хуки обновлены" if ru else "Hooks reapplied", get_last_fragment()))),
         accent=True,
     )

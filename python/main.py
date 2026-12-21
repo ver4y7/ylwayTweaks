@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-ylwayTweaks Store Loader v0.1 (@ylway)
-- ZERO bundled local tweaks: downloads tweaks from github.com/ver4y7/ylwayTweaks
-- Transparent hero header (no card background) + 3-dots ActionBar menu (Translate, Updates, Status, GitHub)
-- 3-button MD3 nav bar: Installed | Catalog | Settings
-- Clean 28dp rounded BottomSheets with floating semi-transparent handle + live 1s ticker
+ylwayTweaks Store Loader v0.3 (@ylway)
+- Unified M3 Expressive geometry: flat telemetry header -> gradient -> convex 28dp body -> pinned bottom nav (28dp top corners)
+- Live RAM (process + baseline delta), battery temperature, CPU & per-module telemetry breakdown
+- M3 Expressive ⋮ popup menu + long-press multiselect (Select all / Deselect all / conditional Remove selected)
+- Pull-to-refresh wavy circular progress & elastic bottom "End" overscroll
+- Internal deeplink router: tg://ylway?... and tg://shortcuts?...
 """
 import importlib.util
 import json
@@ -17,10 +18,13 @@ import traceback
 
 from android.content import Intent
 from android.graphics import Color, Typeface
+from android.graphics.drawable import GradientDrawable
 from android.net import Uri
+from android.os import Handler, Looper
 from android.text import TextUtils
 from android.util import TypedValue
-from android.view import Gravity, View
+from android.view import Gravity, HapticFeedbackConstants, View
+from android.webkit import ValueCallback
 from android.widget import FrameLayout, LinearLayout, TextView
 from android_utils import log, run_on_ui_thread
 from base_plugin import AppEvent, BasePlugin, MethodHook
@@ -58,28 +62,33 @@ from .ui_m3 import (
     WRAP_CONTENT,
     M3SheetBuilder,
     _dp,
+    _dpf,
     _i32,
     accent_color,
     alpha_color,
     apply_card_shape,
     apply_press_scale,
+    canvas_bg_color,
+    contrast_on,
     make_click,
     make_custom_row,
     make_hero_header,
+    make_morph_checkbox,
     make_nav_bar,
     make_pill_badge,
     make_pill_button,
     make_section_header,
     make_switch_view,
+    surface_color,
     text_primary,
     text_secondary,
 )
 
 __id__ = "ylwayTweaks"
 __name__ = "ylwayTweaks"
-__description__ = "ylwayTweaks v0.1 — modular MD3 tweak store for exteraGram 13.4.6+ (@ylway)."
+__description__ = "ylwayTweaks v0.3 — modular M3 Expressive tweak store & loader for exteraGram 13.4.6+ (@ylway)."
 __author__ = "@ylway"
-__version__ = "0.1"
+__version__ = "0.3"
 __app_version__ = ">=12.10.6"
 __sdk_version__ = ">=1.4.4.3"
 
@@ -186,8 +195,35 @@ class _ActivityResultHook(MethodHook):
             log(f"[ylwayTweaks] onActivityResult warn: {e}")
 
 
+class _OpenUrlHook(MethodHook):
+    """Intercepts internal tg://ylway?... and tg://shortcuts?... deeplinks."""
+
+    def __init__(self, plugin):
+        self.plugin = plugin
+
+    def before_hooked_method(self, param):
+        try:
+            if not param.args or len(param.args) < 2:
+                return
+            raw = param.args[1]
+            url_str = str(raw).strip() if raw is not None else ""
+            low = url_str.lower()
+            if low == "tg://ylway" or low.startswith("tg://ylway?"):
+                param.setResult(None)
+                run_on_ui_thread(lambda u=url_str: self.plugin.handle_internal_deeplink(u))
+            elif low == "tg://shortcuts" or low.startswith("tg://shortcuts?"):
+                pair = self.plugin._loaded_mods.get("shortcuts")
+                if pair is not None:
+                    fn = getattr(pair[0], "handle_deeplink", None)
+                    if fn is not None:
+                        param.setResult(None)
+                        fn(pair[1], url_str)
+        except Exception as e:
+            log(f"[ylwayTweaks] OpenUrl hook warn: {e}")
+
+
 class _ActionBarMenuHook(MethodHook):
-    """Replaces ETG's standalone translate/reset buttons with Telegram's native themed 3-dots popup menu."""
+    """Applies unified M3 Expressive shell (flat telemetry header -> gradient -> 28dp body -> pinned bottom nav) & working ⋮ popup."""
 
     def __init__(self, plugin):
         self.plugin = plugin
@@ -200,73 +236,48 @@ class _ActionBarMenuHook(MethodHook):
             p_obj = f_plug.get(act_frag)
             if p_obj is None or str(p_obj.getId()) != PLUGIN_ID:
                 return
-            for fname in ("translateItem", "resetItem"):
-                try:
-                    f = act_frag.getClass().getDeclaredField(fname)
-                    f.setAccessible(True)
-                    item = f.get(act_frag)
-                    if item is not None:
-                        item.setVisibility(View.GONE)
-                except Exception:
-                    pass
-            f_ab = None
+            for fname in ("translateItem", "resetItem", "headerFadeView"):
+                c = act_frag.getClass()
+                while c is not None:
+                    try:
+                        f = c.getDeclaredField(fname)
+                        f.setAccessible(True)
+                        item = f.get(act_frag)
+                        if item is not None:
+                            item.setVisibility(View.GONE)
+                        break
+                    except Exception:
+                        c = c.getSuperclass()
+
+            ab = None
             c = act_frag.getClass()
             while c is not None:
                 try:
                     f_ab = c.getDeclaredField("actionBar")
                     f_ab.setAccessible(True)
+                    ab = f_ab.get(act_frag)
                     break
                 except Exception:
                     c = c.getSuperclass()
-            if f_ab is None:
-                return
-            ab = f_ab.get(act_frag)
             if ab is None:
                 return
+
             menu = ab.createMenu()
-            if menu is None or menu.getItem(9701) is not None:
-                return
-            from org.telegram.messenger import R
-            from org.telegram.ui.ActionBar import ActionBar
-            more = menu.addItem(9701, R.drawable.ic_ab_other)
-            more.setContentDescription("Menu")
-            is_sys = (get_lang_mode() == "sys")
-            ic_tr = getattr(R.drawable, "msg_translate", R.drawable.ic_ab_other)
-            ic_upd = getattr(R.drawable, "msg_retry", R.drawable.ic_ab_other)
-            ic_info = getattr(R.drawable, "msg_info", R.drawable.ic_ab_other)
-            ic_link = getattr(R.drawable, "msg_link", R.drawable.ic_ab_other)
-            more.addSubItem(9711, ic_tr, tr("menu_english") if is_sys else tr("menu_translate"))
-            more.addSubItem(9712, ic_upd, tr("menu_check_updates"))
-            more.addSubItem(9713, ic_info, tr("menu_status"))
-            more.addSubItem(9714, ic_link, tr("menu_open_github"))
+            if menu is not None:
+                more = menu.getItem(9701)
+                if more is None:
+                    from org.telegram.messenger import R
+                    more = menu.addItem(9701, R.drawable.ic_ab_other)
+                    more.setContentDescription("Menu")
+                plugin_ref = self.plugin
+                # Direct OnClickListener avoids broken ActionBarMenuItemDelegate in ETG 13.4.6!
+                more.setOnClickListener(make_click(lambda v: plugin_ref._show_overflow_menu(v)))
 
-            plugin_ref = self.plugin
-
-            def _handle_id(iid: int):
-                if iid == 9711:
-                    plugin_ref._toggle_language()
-                elif iid == 9712:
-                    plugin_ref._refresh_catalog(notify=True)
-                elif iid == 9713:
-                    plugin_ref._open_status_sheet()
-                elif iid == 9714:
-                    o, r, _ = plugin_ref._gh_coords()
-                    plugin_ref._open_url(f"https://github.com/{o}/{r}")
-
-            from org.telegram.ui.ActionBar import ActionBarMenuItem
-
-            class _Delegate(dynamic_proxy(ActionBarMenuItem.ActionBarMenuItemDelegate)):
-                def onItemClick(inner_self, item_id):
-                    try:
-                        _handle_id(int(item_id))
-                    except Exception as e:
-                        log(f"[ylwayTweaks] subitem err: {e}")
-
-            d = _Delegate()
-            _PROXY_KEEP.append(d)
-            more.setDelegate(d)
+            root = param.getResult()
+            if root is not None:
+                self.plugin._attach_main_shell(act_frag, root, ab)
         except Exception as e:
-            log(f"[ylwayTweaks] header menu hook warn: {e}")
+            log(f"[ylwayTweaks] header menu/shell hook warn: {e}\n{traceback.format_exc()}")
 
 
 class _HideTranslateHook(MethodHook):
@@ -299,11 +310,24 @@ class YiwayTweaksPlugin(BasePlugin):
         self._sub_dex_cache = {}
         self._loaded_mods = {}       # tid -> (module_obj, mod_ctx)
         self._module_errors = {}
+        self._mod_metrics = {}       # tid -> {"load_ms": float, "pss_delta": float}
         self._current_tab = 0        # 0=Installed, 1=Catalog, 2=Settings
         self._busy_ids = set()
+        self._selected_ids = set()
+        self._select_mode = False
         self._header_hook = None
         self._header_hook_ok = False
+        self._url_hooks = []
         self._catalog_fetching = False
+        self._shell_attached = False
+        self._active_elastic = None
+        self._active_bnav = None
+        self._active_list = None
+        self._tel_refs = {}
+        self._tel_handler = None
+        self._tel_runnable = None
+        self._startup_baseline_pss = 0.0
+        self._startup_baseline_temp = 0.0
 
     def _find_res_file(self, filename: str):
         try:
@@ -432,6 +456,14 @@ class YiwayTweaksPlugin(BasePlugin):
                     break
         except Exception as e:
             log(f"[ylwayTweaks] LaunchActivity.onActivityResult hook warn: {e}")
+        try:
+            br = JClass.forName("org.telegram.messenger.browser.Browser")
+            res = self.hook_all_methods(br, "openUrl", _OpenUrlHook(self))
+            if res:
+                self._url_hooks.extend(res if isinstance(res, (list, tuple, set)) else [res])
+                log(f"[ylwayTweaks] Browser.openUrl hooked ({len(self._url_hooks)})")
+        except Exception as e:
+            log(f"[ylwayTweaks] Browser.openUrl hook warn: {e}")
 
     def _register_loader_modules(self):
         """Expose loader submodules under 'ylway_pkg' for dynamically downloaded tweaks."""
@@ -455,6 +487,9 @@ class YiwayTweaksPlugin(BasePlugin):
         if not os.path.isfile(mod_py):
             return None
         try:
+            tel = self.get_java_class("com.ylway.tweaks.YiwayTelemetry")
+            pss_before = float(tel.getProcessPssMb()) if tel is not None else 0.0
+            t0 = time.monotonic()
             self._register_loader_modules()
             if mod_dir not in sys.path:
                 sys.path.insert(0, mod_dir)
@@ -466,6 +501,12 @@ class YiwayTweaksPlugin(BasePlugin):
             self._module_errors.pop(tid, None)
             if self.config.get_bool(mod.ENABLED_KEY, True):
                 mod.enable(mctx)
+            load_ms = (time.monotonic() - t0) * 1000.0
+            pss_after = float(tel.getProcessPssMb()) if tel is not None else pss_before
+            self._mod_metrics[tid] = {
+                "load_ms": round(load_ms, 1),
+                "pss_delta": round(max(0.0, pss_after - pss_before), 2),
+            }
             return mod
         except Exception as e:
             self._module_errors[tid] = str(e)
@@ -474,6 +515,7 @@ class YiwayTweaksPlugin(BasePlugin):
 
     def _unload_tweak_module(self, tid: str):
         pair = self._loaded_mods.pop(tid, None)
+        self._mod_metrics.pop(tid, None)
         if pair is None:
             return
         mod, mctx = pair
@@ -482,6 +524,24 @@ class YiwayTweaksPlugin(BasePlugin):
         except Exception as e:
             log(f"[ylwayTweaks] unload tweak {tid} err: {e}")
 
+    def _capture_startup_baseline(self, installed: dict):
+        try:
+            tel = self.get_java_class("com.ylway.tweaks.YiwayTelemetry")
+            app_ctx = self.ctx.get_app_context()
+            if tel is None:
+                return
+            pss = float(tel.getProcessPssMb())
+            temp = float(tel.getBatteryTempC(app_ctx)) if app_ctx is not None else -1.0
+            self._startup_baseline_pss = pss
+            self._startup_baseline_temp = temp
+            saved_base = float(self.config.get("telemetry_baseline_pss_mb", 0.0) or 0.0)
+            if saved_base <= 0.0 or not installed:
+                self.config.set("telemetry_baseline_pss_mb", round(pss, 1))
+                self.config.set("telemetry_baseline_temp_c", round(temp, 1))
+                self.config.set("telemetry_baseline_ts", int(time.time()))
+        except Exception as e:
+            log(f"[ylwayTweaks] baseline capture warn: {e}")
+
     def on_plugin_load(self):
         self._dex_cl = self.load_bundled_dex("classes.dex")
         self._sync_lang()
@@ -489,11 +549,13 @@ class YiwayTweaksPlugin(BasePlugin):
 
         store_dir = self.config.get_store_dir()
         installed = load_installed(store_dir)
+        self._capture_startup_baseline(installed)
         for tid, meta in installed.items():
             self._load_tweak_module(tid, meta)
         self.log(f"ylwayTweaks v{PLUGIN_VERSION} store loader ready ({len(self._loaded_mods)} installed)")
 
     def on_plugin_unload(self):
+        self._stop_tel_ticker()
         for tid in list(self._loaded_mods.keys()):
             self._unload_tweak_module(tid)
         if self._header_hook is not None:
@@ -502,9 +564,26 @@ class YiwayTweaksPlugin(BasePlugin):
             except Exception:
                 pass
             self._header_hook = None
+        for h in list(self._url_hooks):
+            try:
+                self.unhook_method(h)
+            except Exception:
+                pass
+        self._url_hooks.clear()
         self._java_cache.clear()
         self._sub_dex_cache.clear()
         self._dex_cl = None
+
+    def on_send_message_hook(self, account: int, params):
+        pair = self._loaded_mods.get("export")
+        if pair is not None:
+            fn = getattr(pair[0], "on_send_message_hook", None)
+            if fn is not None:
+                try:
+                    return fn(pair[1], account, params)
+                except Exception as e:
+                    log(f"[ylwayTweaks] send_message forward warn: {e}")
+        return None
 
     def on_app_event(self, event_type: AppEvent):
         for tid, (mod, mctx) in list(self._loaded_mods.items()):
@@ -564,7 +643,511 @@ class YiwayTweaksPlugin(BasePlugin):
         except Exception as e:
             BulletinHelper.show_error(str(e), get_last_fragment())
 
+    def _telemetry_summary(self) -> dict:
+        tel = self.get_java_class("com.ylway.tweaks.YiwayTelemetry")
+        app_ctx = self.ctx.get_app_context()
+        pss = heap = hmax = temp = cpu = 0.0
+        batt = -1
+        if tel is not None:
+            try:
+                raw = str(tel.snapshot(app_ctx) or "")
+                parts = raw.split("|")
+                if len(parts) >= 6:
+                    pss = float(parts[0])
+                    heap = float(parts[1])
+                    hmax = float(parts[2])
+                    temp = float(parts[3])
+                    batt = int(parts[4])
+                    cpu = float(parts[5])
+            except Exception:
+                pass
+        base = float(self.config.get("telemetry_baseline_pss_mb", 0.0) or 0.0)
+        if base <= 0.0:
+            base = self._startup_baseline_pss or pss
+        delta = pss - base
+        if delta >= 110.0 or temp >= 41.0 or cpu >= 25.0:
+            sk, sc = "tel_load_high", 0xFFEF5350
+        elif delta >= 55.0 or temp >= 37.5 or cpu >= 10.0:
+            sk, sc = "tel_load_med", 0xFFFFA726
+        else:
+            sk, sc = "tel_load_low", 0xFF66BB6A
+        return {
+            "pss": pss, "baseline": base, "delta": delta,
+            "heap": heap, "hmax": hmax, "temp": temp, "batt": batt, "cpu": cpu,
+            "status_key": sk, "status_color": sc,
+        }
+
+    def _update_telemetry_views(self):
+        refs = self._tel_refs
+        if not refs:
+            return
+        try:
+            installed = load_installed(self.config.get_store_dir())
+            active_n = sum(
+                1 for _t, (mod, _mc) in self._loaded_mods.items()
+                if self.config.get_bool(mod.ENABLED_KEY, True)
+            )
+            info = self._telemetry_summary()
+            sel_n = len(self._selected_ids)
+
+            top_tv = refs.get("top")
+            bot_tv = refs.get("bot")
+            badge_tv = refs.get("badge")
+            if top_tv is not None:
+                if sel_n > 0 or self._select_mode:
+                    top_tv.setText(tr("multiselect_hint", n=sel_n))
+                else:
+                    top_tv.setText(f"v{PLUGIN_VERSION}  •  {active_n}/{len(installed)}  •  {tr('brand_sub', ver=PLUGIN_VERSION, installed=len(installed), active=active_n).split('•', 1)[-1].strip()}")
+            if badge_tv is not None:
+                if sel_n > 0 or self._select_mode:
+                    bc = _i32(accent_color())
+                    badge_tv.setText(tr("btn_cancel"))
+                else:
+                    bc = _i32(info["status_color"])
+                    badge_tv.setText(tr(info["status_key"]))
+                badge_tv.setTextColor(bc)
+                gd = badge_tv.getBackground()
+                if gd is not None:
+                    gd.setColor(alpha_color(bc, 0x26))
+            if bot_tv is not None:
+                sign = "+" if info["delta"] >= 0 else ""
+                temp_s = f"{info['temp']:.1f}°C" if info["temp"] > 0 else "—"
+                bot_tv.setText(
+                    f"RAM {info['pss']:.0f} MB ({sign}{info['delta']:.0f} MB)  •  {temp_s}  •  CPU {info['cpu']:.1f}%"
+                )
+        except Exception as e:
+            log(f"[ylwayTweaks] telemetry update warn: {e}")
+
+    def _start_tel_ticker(self):
+        self._stop_tel_ticker()
+        if not self._tel_refs:
+            return
+        self._tel_handler = Handler(Looper.getMainLooper())
+        plugin_ref = self
+
+        class _TelTick(dynamic_proxy(JRunnable)):
+            def run(inner_self):
+                if plugin_ref._tel_handler is None:
+                    return
+                plugin_ref._update_telemetry_views()
+                if plugin_ref._tel_handler is not None:
+                    plugin_ref._tel_handler.postDelayed(inner_self, 2000)
+
+        self._tel_runnable = _TelTick()
+        _PROXY_KEEP.append(self._tel_runnable)
+        self._tel_handler.postDelayed(self._tel_runnable, 2000)
+
+    def _stop_tel_ticker(self):
+        if self._tel_handler is not None and self._tel_runnable is not None:
+            try:
+                self._tel_handler.removeCallbacks(self._tel_runnable)
+            except Exception:
+                pass
+        self._tel_handler = None
+        self._tel_runnable = None
+
+    def _open_telemetry_sheet(self):
+        frag = get_last_fragment()
+        act = frag.getParentActivity() if frag else None
+        if act is None:
+            return
+
+        def _live_tel():
+            d = self._telemetry_summary()
+            sign = "+" if d["delta"] >= 0 else ""
+            temp_s = f"{d['temp']:.1f}°C ({d['batt']}%)" if d["temp"] > 0 else "—"
+            return (
+                f"Process RAM (PSS): {d['pss']:.1f} MB\n"
+                f"Baseline (0 tweaks): {d['baseline']:.1f} MB\n"
+                f"Delta from baseline: {sign}{d['delta']:.1f} MB\n"
+                f"Java Heap: {d['heap']:.1f} / {d['hmax']:.0f} MB\n"
+                f"Battery temp: {temp_s}\n"
+                f"Process CPU: {d['cpu']:.1f}%\n"
+                f"Status: {tr(d['status_key'])}"
+            )
+
+        def _live_mods():
+            if not self._mod_metrics:
+                return "—"
+            ranked = sorted(
+                self._mod_metrics.items(),
+                key=lambda kv: (kv[1].get("pss_delta", 0.0), kv[1].get("load_ms", 0.0)),
+                reverse=True,
+            )[:6]
+            lines = []
+            for tid, met in ranked:
+                lines.append(f"• {tid}: +{met.get('pss_delta', 0.0):.1f} MB • {met.get('load_ms', 0.0):.0f} ms")
+            return "\n".join(lines)
+
+        def _reset_base():
+            d = self._telemetry_summary()
+            self.config.set("telemetry_baseline_pss_mb", round(d["pss"], 1))
+            self.config.set("telemetry_baseline_temp_c", round(d["temp"], 1))
+            self.config.set("telemetry_baseline_ts", int(time.time()))
+            BulletinHelper.show_success(tr("tel_baseline_saved", pss=d["pss"]), get_last_fragment())
+            self._update_telemetry_views()
+
+        sheet = M3SheetBuilder(self, act, tr("tel_title"), tr("tel_sub"))
+        sheet.new_group().add_info("", "", live_body_fn=_live_tel)
+        sheet.new_group(tr("tel_breakdown")).add_info("", "", live_body_fn=_live_mods)
+        sheet.new_group().add_action(
+            tr("tel_reset_baseline"),
+            "",
+            on_click=_reset_base,
+            accent=True,
+        )
+        sheet.add_action(
+            tr("menu_status"),
+            tr("status_sub"),
+            on_click=lambda: (sheet.dismiss(), self._open_status_sheet()),
+        )
+        sheet.show()
+
+    def _attach_main_shell(self, act_frag, root, ab):
+        """Transforms ETG's PluginSettingsActivity view into unified M3 Expressive geometry:
+        flat telemetry header -> gradient -> convex 28dp body (with elastic overscroll & pull-to-refresh) -> pinned bottom nav bar."""
+        try:
+            ctx = root.getContext()
+            lv = None
+            c = act_frag.getClass()
+            while c is not None:
+                try:
+                    f_lv = c.getDeclaredField("listView")
+                    f_lv.setAccessible(True)
+                    lv = f_lv.get(act_frag)
+                    break
+                except Exception:
+                    c = c.getSuperclass()
+            if lv is None:
+                return
+            m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+            if m3 is None:
+                return
+
+            hdr_col = surface_color()
+            bg_col = canvas_bg_color()
+            root.setBackgroundColor(_i32(hdr_col))
+
+            # Avoid double-wrapping on recreate
+            old_shell = root.findViewWithTag("ylway_shell_root")
+            if old_shell is not None:
+                return
+
+            parent_lv = lv.getParent()
+            if parent_lv is not None:
+                parent_lv.removeView(lv)
+
+            from org.telegram.messenger import AndroidUtilities
+            from org.telegram.ui.ActionBar import ActionBar as TgActionBar
+            sb_h = int(AndroidUtilities.statusBarHeight)
+            ab_h = int(TgActionBar.getCurrentActionBarHeight())
+            top_pad = max(_dp(78), sb_h + ab_h + _dp(2))
+
+            shell = LinearLayout(ctx)
+            shell.setOrientation(LinearLayout.VERTICAL)
+            shell.setTag("ylway_shell_root")
+            shell.setBackgroundColor(_i32(hdr_col))
+
+            # Flat top telemetry header (NO bottom corners, NO duplicate ylwayTweaks title!)
+            tel_hdr = LinearLayout(ctx)
+            tel_hdr.setOrientation(LinearLayout.VERTICAL)
+            tel_hdr.setBackgroundColor(_i32(hdr_col))
+            tel_hdr.setPadding(_dp(18), top_pad, _dp(16), _dp(10))
+            tel_hdr.setClickable(True)
+
+            row1 = LinearLayout(ctx)
+            row1.setOrientation(LinearLayout.HORIZONTAL)
+            row1.setGravity(Gravity.CENTER_VERTICAL)
+            top_tv = TextView(ctx)
+            top_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5)
+            top_tv.setTypeface(Typeface.DEFAULT_BOLD)
+            top_tv.setTextColor(text_primary())
+            top_tv.setSingleLine(True)
+            top_tv.setEllipsize(TextUtils.TruncateAt.END)
+            row1.addView(top_tv, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0))
+
+            badge_tv = make_pill_badge(ctx, tr("tel_load_low"), alpha_color(_i32(0xFF66BB6A), 0x26), _i32(0xFF66BB6A))
+            badge_tv.setClickable(True)
+
+            def _on_badge_tap(_v):
+                if self._select_mode or self._selected_ids:
+                    self._exit_multiselect()
+                else:
+                    self._open_telemetry_sheet()
+
+            badge_tv.setOnClickListener(make_click(_on_badge_tap))
+            row1.addView(badge_tv, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            tel_hdr.addView(row1, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+            bot_tv = TextView(ctx)
+            bot_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.0)
+            bot_tv.setTextColor(text_secondary())
+            bot_tv.setSingleLine(True)
+            bot_tv.setEllipsize(TextUtils.TruncateAt.END)
+            lp_bt = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+            lp_bt.topMargin = _dp(3)
+            tel_hdr.addView(bot_tv, lp_bt)
+
+            tel_hdr.setOnClickListener(make_click(lambda _v: self._open_telemetry_sheet()))
+            shell.addView(tel_hdr, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+            # Smooth gradient transition into convex 28dp body container
+            shell.addView(m3.createGradientFade(ctx, int(_i32(hdr_col)), 10.0, True))
+
+            body_shell = LinearLayout(ctx)
+            body_shell.setOrientation(LinearLayout.VERTICAL)
+            r28 = _dpf(28.0)
+            bs_bg = GradientDrawable()
+            bs_bg.setColor(_i32(bg_col))
+            bs_bg.setCornerRadii([r28, r28, r28, r28, 0.0, 0.0, 0.0, 0.0])
+            body_shell.setBackground(bs_bg)
+
+            # Give listView generous top/bottom padding so cards clear bottom nav bar!
+            nav_h_px = _dp(78)
+            lv.setClipToPadding(False)
+            lv.setPadding(0, _dp(8), 0, nav_h_px + _dp(24))
+
+            plugin_ref = self
+
+            class _RefreshCb(dynamic_proxy(ValueCallback)):
+                def onReceiveValue(inner_self, _val):
+                    plugin_ref._refresh_catalog(notify=True, from_pull=True)
+
+            rcb = _RefreshCb()
+            _PROXY_KEEP.append(rcb)
+            elastic = m3.createElasticScrollShell(ctx, lv, bool(self._current_tab == 1), rcb)
+            m3.setElasticBottomInset(elastic, nav_h_px)
+            body_shell.addView(elastic, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
+            shell.addView(body_shell, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
+
+            root.addView(shell, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+
+            # Pinned M3 Expressive Bottom Navigation Bar with CONVEX 28dp TOP corners
+            class _NavCb(dynamic_proxy(ValueCallback)):
+                def onReceiveValue(inner_self, idx):
+                    plugin_ref._switch_tab(int(idx))
+
+            ncb = _NavCb()
+            _PROXY_KEEP.append(ncb)
+            lbls = jarray(jclass("java.lang.String"))([tr("tab_installed"), tr("tab_catalog"), tr("tab_settings")])
+            glyphs = jarray(jclass("java.lang.String"))(["▦", "◈", "⚙"])
+            bnav = m3.createBottomNavBar(ctx, lbls, glyphs, int(self._current_tab), ncb)
+            bnav_lp = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM)
+            root.addView(bnav, bnav_lp)
+
+            try:
+                ab.bringToFront()
+            except Exception:
+                pass
+            try:
+                bnav.bringToFront()
+            except Exception:
+                pass
+
+            self._shell_attached = True
+            self._active_elastic = elastic
+            self._active_bnav = bnav
+            self._active_list = lv
+            self._tel_refs = {"top": top_tv, "bot": bot_tv, "badge": badge_tv}
+            self._update_telemetry_views()
+            self._start_tel_ticker()
+            # Ensure settings list drops inline header/nav rows now that pinned shell is active
+            run_on_ui_thread(self._reload_ui_sync)
+        except Exception as e:
+            self._shell_attached = False
+            log(f"[ylwayTweaks] _attach_main_shell err: {e}\n{traceback.format_exc()}")
+
+    def handle_internal_deeplink(self, url_str: str):
+        """Routes tg://ylway?tab=installed|catalog|settings&tweak=<id>&action=<act>."""
+        try:
+            u = Uri.parse(str(url_str))
+            tab_raw = str(u.getQueryParameter("tab") or "").strip().lower()
+            tweak_id = str(u.getQueryParameter("tweak") or "").strip()
+            action = str(u.getQueryParameter("action") or "").strip().lower()
+
+            tab_map = {"installed": 0, "0": 0, "catalog": 1, "1": 1, "settings": 2, "2": 2}
+            if tab_raw in tab_map:
+                self._current_tab = tab_map[tab_raw]
+                if self._active_bnav is not None:
+                    m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+                    if m3 is not None:
+                        m3.setBottomNavSelected(self._active_bnav, int(self._current_tab))
+                if self._active_elastic is not None:
+                    m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+                    if m3 is not None:
+                        m3.setElasticTopEnabled(self._active_elastic, bool(self._current_tab == 1))
+
+            # Ensure ylwayTweaks settings fragment is open
+            frag = get_last_fragment()
+            already_open = False
+            if frag is not None and "PluginSettingsActivity" in str(frag.getClass().getName()):
+                try:
+                    f_p = frag.getClass().getDeclaredField("plugin")
+                    f_p.setAccessible(True)
+                    po = f_p.get(frag)
+                    if po is not None and str(po.getId()) == PLUGIN_ID:
+                        already_open = True
+                except Exception:
+                    pass
+            if not already_open and frag is not None:
+                from com.exteragram.messenger.plugins.ui import PluginSettingsActivity
+                po = PluginsController.getInstance().plugins.get(PLUGIN_ID)
+                if po is not None:
+                    frag.presentFragment(PluginSettingsActivity(po))
+
+            def _after_open():
+                self._reload_ui_sync()
+                if tweak_id:
+                    installed = load_installed(self.config.get_store_dir())
+                    meta = installed.get(tweak_id)
+                    if meta and tweak_id in self._loaded_mods:
+                        self._open_tweak_sheet(tweak_id, meta)
+                elif action == "refresh":
+                    self._refresh_catalog(notify=True)
+                elif action == "status":
+                    self._open_status_sheet()
+                elif action == "telemetry":
+                    self._open_telemetry_sheet()
+                elif action == "multiselect":
+                    self._enter_multiselect()
+                elif action == "select_all":
+                    self._select_all_or_clear()
+                elif action == "translate":
+                    self._toggle_language()
+                elif action == "github":
+                    o, r, _ = self._gh_coords()
+                    self._open_url(f"https://github.com/{o}/{r}")
+
+            Handler(Looper.getMainLooper()).postDelayed(_after_open, 350 if not already_open else 60)
+        except Exception as e:
+            log(f"[ylwayTweaks] handle_internal_deeplink err: {e}")
+
+    def _enter_multiselect(self, initial_tid: str = ""):
+        self._select_mode = True
+        if initial_tid:
+            self._selected_ids.add(initial_tid)
+        self._update_telemetry_views()
+        self._reload_ui()
+
+    def _exit_multiselect(self):
+        self._select_mode = False
+        self._selected_ids.clear()
+        self._update_telemetry_views()
+        self._reload_ui()
+
+    def _toggle_select(self, tid: str):
+        if tid in self._selected_ids:
+            self._selected_ids.discard(tid)
+        else:
+            self._selected_ids.add(tid)
+            self._select_mode = True
+        self._update_telemetry_views()
+        self._reload_ui()
+
+    def _select_all_or_clear(self):
+        installed = load_installed(self.config.get_store_dir())
+        if not installed:
+            return
+        if len(self._selected_ids) >= len(installed):
+            self._exit_multiselect()
+        else:
+            self._select_mode = True
+            self._selected_ids = set(installed.keys())
+            self._update_telemetry_views()
+            self._reload_ui()
+
+    def _confirm_uninstall_selected(self):
+        ids = list(self._selected_ids)
+        if not ids:
+            return
+        frag = get_last_fragment()
+        act = frag.getParentActivity() if frag else None
+        if act is None:
+            return
+
+        def _do():
+            store_dir = self.config.get_store_dir()
+            removed = 0
+            for tid in ids:
+                try:
+                    self._unload_tweak_module(tid)
+                    uninstall_tweak(store_dir, tid)
+                    self._module_errors.pop(tid, None)
+                    removed += 1
+                except Exception as e:
+                    log(f"[ylwayTweaks] bulk remove {tid} err: {e}")
+            self._exit_multiselect()
+            BulletinHelper.show_success(tr("tweak_removed", name=f"{removed} tweaks"), get_last_fragment())
+
+        nt = self.get_java_class("com.ylway.tweaks.YiwayNativeTweaks")
+        if nt is not None:
+            from java.lang import Runnable as JRunnable
+
+            class _Run(dynamic_proxy(JRunnable)):
+                def run(inner_self):
+                    run_on_ui_thread(_do)
+
+            r = _Run()
+            _PROXY_KEEP.append(r)
+            nt.showConfirmDialog(
+                act,
+                tr("confirm_remove_multi_title", n=len(ids)),
+                tr("confirm_remove_multi_msg"),
+                tr("btn_uninstall"),
+                tr("cancel"),
+                True,
+                r,
+            )
+        else:
+            _do()
+
     def _show_overflow_menu(self, anchor_view):
+        m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+        installed = load_installed(self.config.get_store_dir())
+        is_sys = (get_lang_mode() == "sys")
+
+        entries = []
+        if self._current_tab == 0 and installed:
+            all_sel = (len(self._selected_ids) >= len(installed))
+            entries.append((tr("menu_deselect_all") if all_sel else tr("menu_select_all"), "select_all", True, False))
+            if self._selected_ids:
+                entries.append((tr("menu_remove_selected", n=len(self._selected_ids)), "remove_sel", False, True))
+        entries.append((tr("menu_english") if is_sys else tr("menu_translate"), "translate", False, False))
+        entries.append((tr("menu_check_updates"), "refresh", False, False))
+        entries.append((tr("menu_status"), "status", False, False))
+        entries.append((tr("menu_open_github"), "github", False, False))
+
+        def _dispatch(action_key: str):
+            if action_key == "select_all":
+                self._select_all_or_clear()
+            elif action_key == "remove_sel":
+                self._confirm_uninstall_selected()
+            elif action_key == "translate":
+                self._toggle_language()
+            elif action_key == "refresh":
+                self._refresh_catalog(notify=True)
+            elif action_key == "status":
+                self._open_status_sheet()
+            elif action_key == "github":
+                o, r, _ = self._gh_coords()
+                self._open_url(f"https://github.com/{o}/{r}")
+
+        if m3 is not None and anchor_view is not None:
+            labels = jarray(jclass("java.lang.String"))([e[0] for e in entries])
+            accents = jarray(jboolean)([e[2] for e in entries])
+            dangers = jarray(jboolean)([e[3] for e in entries])
+
+            class _Pick(dynamic_proxy(ValueCallback)):
+                def onReceiveValue(inner_self, idx):
+                    i = int(idx)
+                    if 0 <= i < len(entries):
+                        _dispatch(entries[i][1])
+
+            cb = _Pick()
+            _PROXY_KEEP.append(cb)
+            m3.showM3PopupMenu(anchor_view, labels, accents, dangers, cb)
+            return
+
         frag = get_last_fragment()
         act = frag.getParentActivity() if frag else None
         if act is None:
@@ -572,24 +1155,14 @@ class YiwayTweaksPlugin(BasePlugin):
         from android.widget import PopupMenu
         pm = PopupMenu(act, anchor_view)
         menu = pm.getMenu()
-        is_sys = (get_lang_mode() == "sys")
-        menu.add(0, 1, 0, tr("menu_english") if is_sys else tr("menu_translate"))
-        menu.add(0, 2, 1, tr("menu_check_updates"))
-        menu.add(0, 3, 2, tr("menu_status"))
-        menu.add(0, 4, 3, tr("menu_open_github"))
+        for i, (lbl, _k, _a, _d) in enumerate(entries):
+            menu.add(0, i, i, lbl)
 
         class _ItemClick(dynamic_proxy(PopupMenu.OnMenuItemClickListener)):
             def onMenuItemClick(inner_self, item):
-                iid = int(item.getItemId())
-                if iid == 1:
-                    self._toggle_language()
-                elif iid == 2:
-                    self._refresh_catalog(notify=True)
-                elif iid == 3:
-                    self._open_status_sheet()
-                elif iid == 4:
-                    o, r, _ = self._gh_coords()
-                    self._open_url(f"https://github.com/{o}/{r}")
+                i = int(item.getItemId())
+                if 0 <= i < len(entries):
+                    _dispatch(entries[i][1])
                 return True
 
         listener = _ItemClick()
@@ -603,12 +1176,21 @@ class YiwayTweaksPlugin(BasePlugin):
         self._sync_lang()
         self._reload_ui()
 
-    def _refresh_catalog(self, notify: bool = True):
+    def _refresh_catalog(self, notify: bool = True, from_pull: bool = False):
         if self._catalog_fetching:
             return
         self._catalog_fetching = True
         o, r, b = self._gh_coords()
         store_dir = self.config.get_store_dir()
+
+        def _finish_spinner():
+            if self._active_elastic is not None:
+                m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+                if m3 is not None:
+                    try:
+                        m3.finishElasticRefresh(self._active_elastic)
+                    except Exception:
+                        pass
 
         def _bg():
             try:
@@ -627,6 +1209,7 @@ class YiwayTweaksPlugin(BasePlugin):
                     run_on_ui_thread(lambda: BulletinHelper.show_error(tr("gh_err", err=str(e)[:60]), get_last_fragment()))
             finally:
                 self._catalog_fetching = False
+                run_on_ui_thread(_finish_spinner)
 
         threading.Thread(target=_bg, daemon=True).start()
 
@@ -916,13 +1499,31 @@ class YiwayTweaksPlugin(BasePlugin):
             return
         direction = 1 if idx > self._current_tab else -1
         self._current_tab = idx
+        if idx != 0 and (self._select_mode or self._selected_ids):
+            self._select_mode = False
+            self._selected_ids.clear()
+        m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+        if m3 is not None:
+            if self._active_bnav is not None:
+                try:
+                    m3.setBottomNavSelected(self._active_bnav, idx)
+                except Exception:
+                    pass
+            if self._active_elastic is not None:
+                try:
+                    m3.setElasticTopEnabled(self._active_elastic, bool(idx == 1))
+                except Exception:
+                    pass
         if idx == 1 and not load_cached_catalog(self.config.get_store_dir()).get("tweaks"):
             self._refresh_catalog(notify=False)
+        self._update_telemetry_views()
         self._reload_ui()
         # Smooth M3 Expressive slide + fade transition when switching tabs!
         try:
-            frag = get_last_fragment()
-            lv = frag.getListView() if (frag is not None and hasattr(frag, "getListView")) else None
+            lv = self._active_list
+            if lv is None:
+                frag = get_last_fragment()
+                lv = frag.getListView() if (frag is not None and hasattr(frag, "getListView")) else None
             if lv is not None:
                 lv.animate().cancel()
                 lv.setAlpha(0.35)
@@ -932,6 +1533,9 @@ class YiwayTweaksPlugin(BasePlugin):
             pass
 
     def _make_installed_card(self, tid: str, meta: dict, cat_map: dict, pos: int, total: int):
+        is_sel_mode = self._select_mode or bool(self._selected_ids)
+        is_selected = tid in self._selected_ids
+
         def _create(ctx, _rp, _ad, _lv):
             outer = FrameLayout(ctx)
             outer.setPadding(_dp(12), _dp(2 if pos > 0 else 1), _dp(12), _dp(2 if pos < total - 1 else 4))
@@ -941,7 +1545,21 @@ class YiwayTweaksPlugin(BasePlugin):
             card.setGravity(Gravity.CENTER_VERTICAL)
             card.setPadding(_dp(16), _dp(13), _dp(14), _dp(13))
             card.setClickable(True)
+            card.setLongClickable(True)
             apply_card_shape(self, card, pos, total, ripple=True)
+            if is_selected:
+                try:
+                    r_o = _dpf(20.0)
+                    r_i = _dpf(6.0)
+                    rt = r_o if pos <= 0 else r_i
+                    rb = r_o if (total <= 1 or pos >= total - 1) else r_i
+                    sel_bg = GradientDrawable()
+                    sel_bg.setColor(alpha_color(accent_color(), 0x26))
+                    sel_bg.setCornerRadii([rt, rt, rt, rt, rb, rb, rb, rb])
+                    sel_bg.setStroke(_dp(1.2), accent_color())
+                    card.setBackground(sel_bg)
+                except Exception:
+                    pass
             apply_press_scale(self, card)
 
             col = LinearLayout(ctx)
@@ -1010,10 +1628,28 @@ class YiwayTweaksPlugin(BasePlugin):
             lp_c.rightMargin = _dp(12)
             card.addView(col, lp_c)
 
-            enabled = self.config.get_bool(pair[0].ENABLED_KEY, True) if pair else False
-            sw = make_switch_view(self, ctx, enabled, lambda checked, t=tid: self._toggle_module(t, checked))
-            card.addView(sw)
-            card.setOnClickListener(make_click(lambda _v, t=tid, m=meta: self._open_tweak_sheet(t, m)))
+            if is_sel_mode:
+                cb = make_morph_checkbox(self, ctx, is_selected, lambda _v, t=tid: self._toggle_select(t))
+                card.addView(cb)
+                card.setOnClickListener(make_click(lambda _v, t=tid: self._toggle_select(t)))
+            else:
+                enabled = self.config.get_bool(pair[0].ENABLED_KEY, True) if pair else False
+                sw = make_switch_view(self, ctx, enabled, lambda checked, t=tid: self._toggle_module(t, checked))
+                card.addView(sw)
+                card.setOnClickListener(make_click(lambda _v, t=tid, m=meta: self._open_tweak_sheet(t, m)))
+
+            class _LongSel(dynamic_proxy(View.OnLongClickListener)):
+                def onLongClick(inner_self, v):
+                    try:
+                        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    except Exception:
+                        pass
+                    self._enter_multiselect(tid)
+                    return True
+
+            lc = _LongSel()
+            _PROXY_KEEP.append(lc)
+            card.setOnLongClickListener(lc)
             outer.addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             outer.setLayoutParams(LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             return outer
@@ -1143,18 +1779,18 @@ class YiwayTweaksPlugin(BasePlugin):
             if self.config.get_bool(mod.ENABLED_KEY, True)
         )
 
-        items = [
-            make_hero_header(
+        items = []
+        if not self._shell_attached:
+            items.append(make_hero_header(
                 self, PLUGIN_VERSION, len(installed), active_n,
                 on_menu_fallback=(None if self._header_hook_ok else self._show_overflow_menu),
-            ),
-            make_nav_bar(
+            ))
+            items.append(make_nav_bar(
                 self,
                 [tr("tab_installed"), tr("tab_catalog"), tr("tab_settings")],
                 self._current_tab,
                 self._switch_tab,
-            ),
-        ]
+            ))
 
         # ---- TAB 0: INSTALLED ----
         if self._current_tab == 0:
@@ -1186,13 +1822,6 @@ class YiwayTweaksPlugin(BasePlugin):
                     lambda u=upd["loader_url"]: self._open_url(u),
                     0, 1, accent=True, badge=f"v{rv}",
                 ))
-            items.append(self._make_action_card(
-                tr("btn_refresh"),
-                f"github.com/{self._gh_coords()[0]}/{self._gh_coords()[1]}",
-                lambda: self._refresh_catalog(notify=True),
-                0, 1, accent=True,
-                badge="…" if self._catalog_fetching else f"{len(cat_tweaks)}",
-            ))
             if not cat_tweaks:
                 items.append(self._make_action_card(
                     tr("catalog_loading") if self._catalog_fetching else tr("catalog_empty"),

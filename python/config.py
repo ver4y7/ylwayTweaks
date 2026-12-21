@@ -156,6 +156,11 @@ DEFAULTS = {
     "sec_strip_trackers": True,
     "sec_warn_punycode": True,
     "sec_whitelist_json": "[]",
+
+    # Telemetry baseline (captured when 0 tweaks active or before loading tweaks)
+    "telemetry_baseline_pss_mb": 0.0,
+    "telemetry_baseline_temp_c": 0.0,
+    "telemetry_baseline_ts": 0,
 }
 
 

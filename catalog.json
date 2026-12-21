@@ -114,7 +114,7 @@
     },
     {
       "id": "export",
-      "version": "0.2",
+      "version": "0.3",
       "section": "tools",
       "title": "Plugin Export",
       "title_ru": "Экспорт плагинов",
@@ -126,15 +126,15 @@
     },
     {
       "id": "shortcuts",
-      "version": "0.1",
+      "version": "0.3",
       "section": "tools",
       "title": "Shortcuts",
       "title_ru": "Ярлыки",
-      "desc": "Home screen shortcuts for plugins and their settings",
-      "desc_ru": "Ярлыки на рабочий стол для плагинов и их настроек",
+      "desc": "In-app plugin shortcuts for menus & tg://shortcuts links",
+      "desc_ru": "Ярлыки на плагины в меню exteraGram и ссылки tg://shortcuts",
       "package": "store/tweaks/shortcuts.zip",
-      "size_bytes": 1499,
-      "sha256": "c0f5db43f08be4f42cb656687ab7565091a0e56effaa57eeef5134d00db318ca"
+      "size_bytes": 9070,
+      "sha256": "1c86721a31dbe184c600a9985f624a7524022f6819d67dd9bb904b4e29145185"
     },
     {
       "id": "stickers",
@@ -205,8 +205,8 @@
       "desc": "Forces default Telegram music player everywhere in exteraGram 13.4.6",
       "desc_ru": "Включает стандартный плеер Telegram везде в exteraGram 13.4.6",
       "package": "store/tweaks/player.zip",
-      "size_bytes": 1844,
-      "sha256": "a25b44b09b9639b5103115335469a443bae91ef52283dd6ec4e9e52d419a571b"
+      "size_bytes": 2051,
+      "sha256": "589aa01ecdc856bdc0f7f56b575313ad60653c2181cc6c23cca860c257a37334"
     },
     {
       "id": "translate",
@@ -217,8 +217,8 @@
       "desc": "Auto-translate plugin settings (Bing + Google with cache)",
       "desc_ru": "Автоперевод настроек плагинов (Bing + Google с кэшем)",
       "package": "store/tweaks/translate.zip",
-      "size_bytes": 15100,
-      "sha256": "15c11f172af06b5740d744ed8dc625d7d0b7a49d3d0bb46c4a933ac5542d69db"
+      "size_bytes": 15644,
+      "sha256": "93ccccc5c8f097da9d707965dbd771a3e3977e1be067275a9cb43829648e1dac"
     }
   ]
 }

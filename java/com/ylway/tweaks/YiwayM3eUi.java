@@ -1076,6 +1076,691 @@ public final class YiwayM3eUi {
         a.start();
     }
 
+    /**
+     * Controllable M3 Expressive wavy circular progress indicator (determinate during pull, spinning while refreshing).
+     */
+    public static final class WavyProgressView extends View {
+        private float phase = 0f;
+        private float progress = 1f;
+        private boolean indeterminate = true;
+        private int color;
+        private ValueAnimator spinAnim;
+        private final android.graphics.Paint trackP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint arcP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path wavePath = new android.graphics.Path();
+        private final android.graphics.RectF oval = new android.graphics.RectF();
+
+        public WavyProgressView(Context ctx, int accentColor) {
+            super(ctx);
+            this.color = accentColor;
+            trackP.setStyle(android.graphics.Paint.Style.STROKE);
+            trackP.setStrokeWidth(YiwayDexBridge.dpf(3.2f));
+            trackP.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            arcP.setStyle(android.graphics.Paint.Style.STROKE);
+            arcP.setStrokeWidth(YiwayDexBridge.dpf(3.8f));
+            arcP.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+        }
+
+        public void setAccentColor(int c) {
+            this.color = c;
+            invalidate();
+        }
+
+        public void setProgress(float p) {
+            this.progress = Math.max(0f, Math.min(1f, p));
+            invalidate();
+        }
+
+        public void setPhase(float rad) {
+            this.phase = rad;
+            invalidate();
+        }
+
+        public void setIndeterminate(boolean ind) {
+            if (this.indeterminate == ind) return;
+            this.indeterminate = ind;
+            if (ind) startSpin();
+            else stopSpin();
+            invalidate();
+        }
+
+        private void startSpin() {
+            if (spinAnim != null) return;
+            spinAnim = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2.0));
+            spinAnim.setDuration(1250L);
+            spinAnim.setRepeatCount(ValueAnimator.INFINITE);
+            spinAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+            spinAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator a) {
+                    phase = (Float) a.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            spinAnim.start();
+        }
+
+        private void stopSpin() {
+            if (spinAnim != null) {
+                spinAnim.cancel();
+                spinAnim = null;
+            }
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (indeterminate) startSpin();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            stopSpin();
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            super.onDraw(c);
+            float cx = getWidth() / 2f;
+            float cy = getHeight() / 2f;
+            float r = Math.min(cx, cy) - YiwayDexBridge.dpf(4.5f);
+            if (r <= 2f) return;
+
+            int bgTrack = Color.argb(65, Color.red(color), Color.green(color), Color.blue(color));
+            trackP.setColor(bgTrack);
+            arcP.setColor(color);
+
+            oval.set(cx - r, cy - r, cx + r, cy + r);
+            float startAng = (float) Math.toDegrees(phase) - 90f;
+            float sweepDeg = (indeterminate ? 230f : (25f + 225f * progress));
+            float gapTrackStart = startAng + sweepDeg + 18f;
+            float gapTrackSweep = Math.max(0f, 360f - sweepDeg - 36f);
+            if (gapTrackSweep > 4f) {
+                c.drawArc(oval, gapTrackStart, gapTrackSweep, false, trackP);
+            }
+
+            wavePath.reset();
+            int steps = 56;
+            float amp = YiwayDexBridge.dpf(1.9f) * (indeterminate ? 1f : Math.max(0.25f, progress));
+            for (int i = 0; i <= steps; i++) {
+                double deg = startAng + (sweepDeg * i / (float) steps);
+                double rad = Math.toRadians(deg);
+                float wr = r + (float) Math.sin(rad * 10.0 - phase * 2.0) * amp;
+                float px = cx + (float) Math.cos(rad) * wr;
+                float py = cy + (float) Math.sin(rad) * wr;
+                if (i == 0) wavePath.moveTo(px, py);
+                else wavePath.lineTo(px, py);
+            }
+            c.drawPath(wavePath, arcP);
+        }
+    }
+
+    private static final class BottomNavState {
+        final List<LinearLayout> items = new ArrayList<>();
+        final List<GradientDrawable> pills = new ArrayList<>();
+        final List<TextView> icons = new ArrayList<>();
+        final List<TextView> labels = new ArrayList<>();
+        final float[] progress;
+        int selected;
+        int accent;
+        int surface;
+        int textPrimary;
+        int textSecondary;
+        ValueAnimator animator;
+
+        BottomNavState(int n, int sel, int acc, int surf, int tp, int ts) {
+            progress = new float[n];
+            selected = sel;
+            accent = acc;
+            surface = surf;
+            textPrimary = tp;
+            textSecondary = ts;
+            if (sel >= 0 && sel < n) progress[sel] = 1f;
+        }
+    }
+
+    /**
+     * M3 Expressive pinned bottom Navigation Bar with CONVEX 28dp TOP corners.
+     */
+    public static View createBottomNavBar(
+            Context ctx,
+            String[] labels,
+            String[] glyphs,
+            int selectedIndex,
+            final ValueCallback<Integer> onSelect
+    ) {
+        final int n = labels != null ? labels.length : 0;
+        final boolean dark = YiwayDexBridge.isDarkTheme();
+        final int surface = resolveCardSurfaceColor(dark);
+        final int accent = resolveAccentColor();
+        final int textPrimary = resolveTextPrimary(dark);
+        final int textSecondary = resolveTextSecondary(dark);
+
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(YiwayDexBridge.dp(10f), YiwayDexBridge.dp(10f), YiwayDexBridge.dp(10f), YiwayDexBridge.dp(12f));
+        float r28 = YiwayDexBridge.dpf(28f);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(surface);
+        bg.setCornerRadii(new float[]{r28, r28, r28, r28, 0f, 0f, 0f, 0f});
+        bg.setStroke(YiwayDexBridge.dp(0.75f), blendArgb(surface, YiwayDexBridge.isDarkTheme() ? 0xFFFFFFFF : 0xFF000000, 0.09f));
+        bar.setBackground(bg);
+        if (Build.VERSION.SDK_INT >= 21) {
+            bar.setElevation(YiwayDexBridge.dpf(10f));
+        }
+
+        int sel = Math.max(0, Math.min(Math.max(0, n - 1), selectedIndex));
+        final BottomNavState st = new BottomNavState(n, sel, accent, surface, textPrimary, textSecondary);
+        bar.setTag(st);
+
+        for (int i = 0; i < n; i++) {
+            final int idx = i;
+            LinearLayout item = new LinearLayout(ctx);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.setPadding(YiwayDexBridge.dp(4f), YiwayDexBridge.dp(6f), YiwayDexBridge.dp(4f), YiwayDexBridge.dp(4f));
+            item.setClickable(true);
+            applyPressScale(item);
+
+            LinearLayout pillWrap = new LinearLayout(ctx);
+            pillWrap.setGravity(Gravity.CENTER);
+            pillWrap.setPadding(YiwayDexBridge.dp(18f), YiwayDexBridge.dp(4f), YiwayDexBridge.dp(18f), YiwayDexBridge.dp(4f));
+            GradientDrawable pillBg = new GradientDrawable();
+            pillBg.setCornerRadius(YiwayDexBridge.dpf(16f));
+            pillWrap.setBackground(pillBg);
+
+            TextView gtv = new TextView(ctx);
+            String gl = (glyphs != null && i < glyphs.length && glyphs[i] != null) ? glyphs[i] : "•";
+            gtv.setText(gl);
+            gtv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5f);
+            gtv.setGravity(Gravity.CENTER);
+            gtv.setIncludeFontPadding(false);
+            pillWrap.addView(gtv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            item.addView(pillWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, YiwayDexBridge.dp(30f)));
+
+            TextView tv = new TextView(ctx);
+            tv.setText(labels[i]);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f);
+            tv.setTypeface(Typeface.DEFAULT_BOLD);
+            tv.setGravity(Gravity.CENTER);
+            tv.setSingleLine(true);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams lpT = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lpT.topMargin = YiwayDexBridge.dp(3f);
+            item.addView(tv, lpT);
+
+            st.items.add(item);
+            st.pills.add(pillBg);
+            st.icons.add(gtv);
+            st.labels.add(tv);
+
+            item.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (st.selected == idx) return;
+                    try { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
+                    animateBottomNav(st, idx);
+                    if (onSelect != null) onSelect.onReceiveValue(idx);
+                }
+            });
+
+            bar.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        applyBottomNavVisuals(st);
+        return bar;
+    }
+
+    public static void setBottomNavSelected(View bar, int idx) {
+        if (bar == null || !(bar.getTag() instanceof BottomNavState)) return;
+        BottomNavState st = (BottomNavState) bar.getTag();
+        if (idx < 0 || idx >= st.items.size() || st.selected == idx) return;
+        animateBottomNav(st, idx);
+    }
+
+    private static void animateBottomNav(final BottomNavState st, final int target) {
+        if (st.animator != null) st.animator.cancel();
+        st.selected = target;
+        final float[] start = st.progress.clone();
+        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(260L);
+        anim.setInterpolator(new OvershootInterpolator(0.95f));
+        anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator a) {
+                float raw = (Float) a.getAnimatedValue();
+                float clamped = Math.max(0f, Math.min(1f, raw));
+                for (int i = 0; i < st.progress.length; i++) {
+                    float goal = (i == target) ? 1f : 0f;
+                    st.progress[i] = start[i] + (goal - start[i]) * clamped;
+                }
+                applyBottomNavVisuals(st);
+            }
+        });
+        st.animator = anim;
+        anim.start();
+    }
+
+    private static void applyBottomNavVisuals(BottomNavState st) {
+        int onAccent = resolveContrastOnColor(st.accent);
+        int pillSoft = blendArgb(st.surface, st.accent, 1.0f);
+        for (int i = 0; i < st.items.size(); i++) {
+            float p = st.progress[i];
+            int pCol = Color.argb(
+                    Math.round(p * 255f),
+                    Color.red(pillSoft), Color.green(pillSoft), Color.blue(pillSoft)
+            );
+            st.pills.get(i).setColor(pCol);
+            st.icons.get(i).setTextColor(blendArgb(st.textSecondary, onAccent, p));
+            st.labels.get(i).setTextColor(blendArgb(st.textSecondary, st.accent, p));
+            float sx = 0.90f + 0.10f * p;
+            View pill = (View) st.icons.get(i).getParent();
+            pill.setScaleX(sx);
+        }
+    }
+
+    /**
+     * Elastic overscroll container supporting:
+     * - Top Pull-to-Refresh with M3 Expressive WavyProgressView (toggleable per tab via setElasticTopEnabled)
+     * - Bottom elastic "End" overscroll: wavy wheel during initial pull, convex-top accent "End" pill on deeper pull,
+     *   spring return on release hiding ONLY the pill (never dismissing the sheet!).
+     */
+    public static final class ElasticOverscrollLayout extends android.widget.FrameLayout {
+        private final View scrollChild;
+        private boolean topEnabled;
+        private boolean refreshing = false;
+        private final int accentColor;
+        private final ValueCallback<Boolean> onPullRefresh;
+        private final WavyProgressView topWheel;
+        private final WavyProgressView bottomWheel;
+        private final TextView endPill;
+        private final android.widget.FrameLayout.LayoutParams bottomLp;
+        private final android.widget.FrameLayout.LayoutParams endLp;
+        private int bottomInsetPx = 0;
+
+        private float downY = 0f;
+        private float downX = 0f;
+        private int activeDir = 0; // 0=none, 1=pulling down at top, -1=pulling up at bottom
+        private float currentOffset = 0f;
+        private boolean crossedTop = false;
+        private boolean crossedBottom = false;
+        private final int touchSlop;
+        private ValueAnimator springAnim;
+
+        public ElasticOverscrollLayout(
+                Context ctx,
+                View child,
+                boolean enablePullTop,
+                int accent,
+                int surface,
+                ValueCallback<Boolean> onRefresh
+        ) {
+            super(ctx);
+            this.scrollChild = child;
+            this.topEnabled = enablePullTop;
+            this.accentColor = accent;
+            this.onPullRefresh = onRefresh;
+            this.touchSlop = android.view.ViewConfiguration.get(ctx).getScaledTouchSlop();
+            setClipChildren(true);
+            setClipToPadding(true);
+
+            addView(child, new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+            ));
+
+            // Top pull-to-refresh wavy spinner inside a clean tonal circular badge
+            int sz = YiwayDexBridge.dp(40f);
+            topWheel = new WavyProgressView(ctx, accent);
+            topWheel.setIndeterminate(false);
+            topWheel.setProgress(0f);
+            GradientDrawable twBg = new GradientDrawable();
+            twBg.setShape(GradientDrawable.OVAL);
+            twBg.setColor(surface);
+            topWheel.setBackground(twBg);
+            topWheel.setPadding(YiwayDexBridge.dp(3f), YiwayDexBridge.dp(3f), YiwayDexBridge.dp(3f), YiwayDexBridge.dp(3f));
+            if (Build.VERSION.SDK_INT >= 21) topWheel.setElevation(YiwayDexBridge.dpf(6f));
+            topWheel.setAlpha(0f);
+            topWheel.setTranslationY(-YiwayDexBridge.dpf(56f));
+            android.widget.FrameLayout.LayoutParams topLp = new android.widget.FrameLayout.LayoutParams(
+                    sz, sz, Gravity.TOP | Gravity.CENTER_HORIZONTAL
+            );
+            addView(topWheel, topLp);
+
+            // Bottom wavy wheel (shown during initial pull while finger is held)
+            bottomWheel = new WavyProgressView(ctx, accent);
+            bottomWheel.setIndeterminate(false);
+            bottomWheel.setProgress(0f);
+            bottomWheel.setAlpha(0f);
+            bottomLp = new android.widget.FrameLayout.LayoutParams(
+                    YiwayDexBridge.dp(36f), YiwayDexBridge.dp(36f), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
+            );
+            bottomLp.bottomMargin = YiwayDexBridge.dp(12f);
+            addView(bottomWheel, bottomLp);
+
+            // Bottom accent "End" pill with CONVEX top corners (hidden until deeper pull!)
+            endPill = new TextView(ctx);
+            endPill.setText("End");
+            endPill.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
+            endPill.setTypeface(Typeface.DEFAULT_BOLD);
+            endPill.setTextColor(resolveContrastOnColor(accent));
+            endPill.setGravity(Gravity.CENTER);
+            endPill.setPadding(YiwayDexBridge.dp(24f), YiwayDexBridge.dp(8f), YiwayDexBridge.dp(24f), YiwayDexBridge.dp(9f));
+            GradientDrawable epBg = new GradientDrawable();
+            epBg.setColor(accent);
+            float rTop = YiwayDexBridge.dpf(20f);
+            epBg.setCornerRadii(new float[]{rTop, rTop, rTop, rTop, 0f, 0f, 0f, 0f});
+            endPill.setBackground(epBg);
+            endPill.setAlpha(0f);
+            endPill.setTranslationY(YiwayDexBridge.dpf(56f));
+            endLp = new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
+            );
+            endLp.bottomMargin = 0;
+            addView(endPill, endLp);
+        }
+
+        public void setTopEnabled(boolean enabled) {
+            this.topEnabled = enabled;
+            if (!enabled && refreshing) {
+                finishRefresh();
+            }
+        }
+
+        public void setBottomInsetPx(int px) {
+            this.bottomInsetPx = Math.max(0, px);
+            bottomLp.bottomMargin = this.bottomInsetPx + YiwayDexBridge.dp(10f);
+            endLp.bottomMargin = this.bottomInsetPx;
+            bottomWheel.setLayoutParams(bottomLp);
+            endPill.setLayoutParams(endLp);
+        }
+
+        public void finishRefresh() {
+            refreshing = false;
+            topWheel.setIndeterminate(false);
+            animateToRest();
+        }
+
+        private float damp(float raw, float maxPx) {
+            float a = Math.abs(raw);
+            return Math.signum(raw) * maxPx * (1f - 1f / (a / (maxPx * 1.45f) + 1f));
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (springAnim != null) {
+                    springAnim.cancel();
+                    springAnim = null;
+                }
+                downY = ev.getY();
+                downX = ev.getX();
+                activeDir = 0;
+                crossedTop = false;
+                crossedBottom = false;
+                return false;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                if (activeDir != 0) return true;
+                float dy = ev.getY() - downY;
+                float dx = ev.getX() - downX;
+                if (Math.abs(dy) <= touchSlop || Math.abs(dy) < Math.abs(dx) * 1.15f) {
+                    return false;
+                }
+                if (dy > 0f && topEnabled && !refreshing && !scrollChild.canScrollVertically(-1)) {
+                    activeDir = 1;
+                    downY = ev.getY();
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    return true;
+                }
+                if (dy < 0f && !scrollChild.canScrollVertically(1)) {
+                    activeDir = -1;
+                    downY = ev.getY();
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            int action = ev.getActionMasked();
+            if (activeDir == 0) {
+                return super.onTouchEvent(ev);
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dy = ev.getY() - downY;
+                if (activeDir == 1) {
+                    float d = Math.max(0f, damp(dy, YiwayDexBridge.dpf(118f)));
+                    currentOffset = d;
+                    applyTopVisual(d);
+                } else {
+                    float d = Math.max(0f, damp(-dy, YiwayDexBridge.dpf(120f)));
+                    currentOffset = -d;
+                    applyBottomVisual(d);
+                }
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                int dir = activeDir;
+                float off = currentOffset;
+                activeDir = 0;
+                if (dir == 1 && topEnabled && off >= YiwayDexBridge.dpf(66f) && action == MotionEvent.ACTION_UP) {
+                    refreshing = true;
+                    topWheel.setIndeterminate(true);
+                    scrollChild.animate().translationY(YiwayDexBridge.dpf(56f)).setDuration(180L).start();
+                    topWheel.animate().translationY(YiwayDexBridge.dpf(14f)).alpha(1f).setDuration(180L).start();
+                    if (onPullRefresh != null) onPullRefresh.onReceiveValue(true);
+                    // Safety auto-hide if callback forgets to call finishRefresh
+                    postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (refreshing) finishRefresh();
+                        }
+                    }, 9000L);
+                } else {
+                    animateToRest();
+                }
+                return true;
+            }
+            return true;
+        }
+
+        private void applyTopVisual(float dist) {
+            float thresh = YiwayDexBridge.dpf(66f);
+            float p = Math.max(0f, Math.min(1f, dist / thresh));
+            scrollChild.setTranslationY(dist * 0.65f);
+            topWheel.setTranslationY(-YiwayDexBridge.dpf(44f) + dist * 0.92f);
+            topWheel.setAlpha(Math.min(1f, p * 1.4f));
+            topWheel.setProgress(p);
+            topWheel.setPhase(p * (float) (Math.PI * 1.6));
+            if (p >= 1f && !crossedTop) {
+                crossedTop = true;
+                try { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
+            } else if (p < 0.85f) {
+                crossedTop = false;
+            }
+        }
+
+        private void applyBottomVisual(float upDist) {
+            float wheelEnd = YiwayDexBridge.dpf(46f);
+            float pillFull = YiwayDexBridge.dpf(78f);
+            scrollChild.setTranslationY(-upDist);
+
+            // Initial pull: show M3 wavy progress wheel (fades out once End pill rises!)
+            float wProg = Math.max(0f, Math.min(1f, upDist / wheelEnd));
+            float wFade = upDist <= wheelEnd ? Math.min(1f, wProg * 1.4f) : Math.max(0f, 1f - (upDist - wheelEnd) / YiwayDexBridge.dpf(26f));
+            bottomWheel.setProgress(wProg);
+            bottomWheel.setPhase(wProg * (float) (Math.PI * 1.8));
+            bottomWheel.setAlpha(wFade);
+            bottomWheel.setTranslationY(Math.max(0f, YiwayDexBridge.dpf(18f) - upDist * 0.35f));
+
+            // Deeper pull: accent "End" pill with convex top corners slides up!
+            float pShow = Math.max(0f, Math.min(1f, (upDist - YiwayDexBridge.dpf(28f)) / (pillFull - YiwayDexBridge.dpf(28f))));
+            endPill.setAlpha(pShow);
+            endPill.setTranslationY(YiwayDexBridge.dpf(44f) * (1f - pShow));
+            if (pShow >= 0.95f && !crossedBottom) {
+                crossedBottom = true;
+                try { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
+            } else if (pShow < 0.6f) {
+                crossedBottom = false;
+            }
+        }
+
+        private void animateToRest() {
+            if (springAnim != null) springAnim.cancel();
+            final float startOff = currentOffset;
+            final float startTy = scrollChild.getTranslationY();
+            final float startWheelA = bottomWheel.getAlpha();
+            final float startPillA = endPill.getAlpha();
+            final float startPillTy = endPill.getTranslationY();
+            final float startTopA = topWheel.getAlpha();
+            final float startTopTy = topWheel.getTranslationY();
+
+            ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
+            a.setDuration(290L);
+            a.setInterpolator(new OvershootInterpolator(0.75f));
+            a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator anim) {
+                    float t = (Float) anim.getAnimatedValue();
+                    float ct = Math.max(0f, Math.min(1f, t));
+                    currentOffset = startOff * (1f - ct);
+                    scrollChild.setTranslationY(startTy * (1f - t));
+                    bottomWheel.setAlpha(startWheelA * (1f - ct));
+                    endPill.setAlpha(startPillA * (1f - ct));
+                    endPill.setTranslationY(startPillTy + (YiwayDexBridge.dpf(48f) - startPillTy) * ct);
+                    if (!refreshing) {
+                        topWheel.setAlpha(startTopA * (1f - ct));
+                        topWheel.setTranslationY(startTopTy + (-YiwayDexBridge.dpf(56f) - startTopTy) * ct);
+                    }
+                }
+            });
+            springAnim = a;
+            a.start();
+        }
+    }
+
+    public static View createElasticScrollShell(
+            Context ctx,
+            View scrollChild,
+            boolean enablePullTop,
+            ValueCallback<Boolean> onPullRefresh
+    ) {
+        boolean dark = YiwayDexBridge.isDarkTheme();
+        return new ElasticOverscrollLayout(
+                ctx, scrollChild, enablePullTop, resolveAccentColor(), resolveCardSurfaceColor(dark), onPullRefresh
+        );
+    }
+
+    public static void setElasticTopEnabled(View container, boolean enabled) {
+        if (container instanceof ElasticOverscrollLayout) {
+            ((ElasticOverscrollLayout) container).setTopEnabled(enabled);
+        }
+    }
+
+    public static void setElasticBottomInset(View container, int insetPx) {
+        if (container instanceof ElasticOverscrollLayout) {
+            ((ElasticOverscrollLayout) container).setBottomInsetPx(insetPx);
+        }
+    }
+
+    public static void finishElasticRefresh(View container) {
+        if (container instanceof ElasticOverscrollLayout) {
+            ((ElasticOverscrollLayout) container).finishRefresh();
+        }
+    }
+
+    /**
+     * Rock-solid M3 Expressive popup menu anchored below any ActionBar item or View.
+     * Guarantees click delivery on ETG 13.4.6 without ActionBarMenuItemDelegate quirks.
+     */
+    public static void showM3PopupMenu(
+            View anchor,
+            String[] labels,
+            boolean[] accents,
+            boolean[] dangers,
+            final ValueCallback<Integer> onPick
+    ) {
+        if (anchor == null || labels == null || labels.length == 0) return;
+        try {
+            final Context ctx = anchor.getContext();
+            final boolean dark = YiwayDexBridge.isDarkTheme();
+            final int surface = resolveCardSurfaceColor(dark);
+            final int textP = resolveTextPrimary(dark);
+            final int accent = resolveAccentColor();
+            final int danger = 0xFFEF5350;
+
+            LinearLayout box = new LinearLayout(ctx);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(YiwayDexBridge.dp(6f), YiwayDexBridge.dp(8f), YiwayDexBridge.dp(6f), YiwayDexBridge.dp(8f));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(surface);
+            bg.setCornerRadius(YiwayDexBridge.dpf(20f));
+            bg.setStroke(YiwayDexBridge.dp(0.8f), blendArgb(surface, YiwayDexBridge.isDarkTheme() ? 0xFFFFFFFF : 0xFF000000, 0.12f));
+            box.setBackground(bg);
+            if (Build.VERSION.SDK_INT >= 21) box.setElevation(YiwayDexBridge.dpf(14f));
+
+            final android.widget.PopupWindow pw = new android.widget.PopupWindow(
+                    box,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    true
+            );
+            pw.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            pw.setOutsideTouchable(true);
+            if (Build.VERSION.SDK_INT >= 21) pw.setElevation(YiwayDexBridge.dpf(14f));
+
+            for (int i = 0; i < labels.length; i++) {
+                final int idx = i;
+                TextView row = new TextView(ctx);
+                row.setText(labels[i]);
+                row.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
+                row.setTypeface(Typeface.DEFAULT_BOLD);
+                boolean isD = dangers != null && i < dangers.length && dangers[i];
+                boolean isA = accents != null && i < accents.length && accents[i];
+                row.setTextColor(isD ? danger : (isA ? accent : textP));
+                row.setPadding(YiwayDexBridge.dp(16f), YiwayDexBridge.dp(12f), YiwayDexBridge.dp(22f), YiwayDexBridge.dp(12f));
+                row.setMinWidth(YiwayDexBridge.dp(196f));
+                GradientDrawable rBg = new GradientDrawable();
+                rBg.setCornerRadius(YiwayDexBridge.dpf(13f));
+                rBg.setColor(Color.TRANSPARENT);
+                GradientDrawable mask = new GradientDrawable();
+                mask.setCornerRadius(YiwayDexBridge.dpf(13f));
+                mask.setColor(Color.WHITE);
+                if (Build.VERSION.SDK_INT >= 21) {
+                    int rc = Color.argb(38, Color.red(isD ? danger : accent), Color.green(isD ? danger : accent), Color.blue(isD ? danger : accent));
+                    row.setBackground(new RippleDrawable(ColorStateList.valueOf(rc), rBg, mask));
+                } else {
+                    row.setBackground(rBg);
+                }
+                row.setClickable(true);
+                row.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        try { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
+                        pw.dismiss();
+                        if (onPick != null) onPick.onReceiveValue(idx);
+                    }
+                });
+                box.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+
+            box.setPivotX(YiwayDexBridge.dpf(196f));
+            box.setPivotY(0f);
+            box.setScaleX(0.88f);
+            box.setScaleY(0.88f);
+            box.setAlpha(0f);
+            pw.showAsDropDown(anchor, -YiwayDexBridge.dp(156f), YiwayDexBridge.dp(4f));
+            box.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(190L).setInterpolator(new OvershootInterpolator(0.9f)).start();
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static void applyNavVisuals(GroupState st, int surface, int accent, int textPrimary) {
         int onAccent = resolveContrastOnColor(accent);
         float baseR = YiwayDexBridge.dpf(14f);
