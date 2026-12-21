@@ -33,7 +33,7 @@ from com.exteragram.messenger.plugins import PluginsController
 from dalvik.system import DexClassLoader, InMemoryDexClassLoader
 from java import dynamic_proxy, jarray, jboolean, jclass, jdouble, jfloat, jint, jlong
 from java.io import File as JFile
-from java.lang import Boolean as JBoolean, Class as JClass, Object
+from java.lang import Boolean as JBoolean, Class as JClass, Object, Runnable as JRunnable
 from java.nio import ByteBuffer
 from org.telegram.messenger import ApplicationLoader
 from ui.alert import AlertDialogBuilder
@@ -281,7 +281,7 @@ class _ActionBarMenuHook(MethodHook):
 
 
 class _HideTranslateHook(MethodHook):
-    """Keeps ETG's standalone translate button hidden on ylwayTweaks (it lives inside ⋮ menu)."""
+    """Keeps ETG's standalone translate and reset buttons hidden on ylwayTweaks (they live inside ⋮ menu)."""
 
     def after_hooked_method(self, param):
         try:
@@ -291,11 +291,15 @@ class _HideTranslateHook(MethodHook):
             p_obj = f_plug.get(act_frag)
             if p_obj is None or str(p_obj.getId()) != PLUGIN_ID:
                 return
-            f = act_frag.getClass().getDeclaredField("translateItem")
-            f.setAccessible(True)
-            item = f.get(act_frag)
-            if item is not None:
-                item.setVisibility(View.GONE)
+            for fname in ("translateItem", "resetItem"):
+                try:
+                    f = act_frag.getClass().getDeclaredField(fname)
+                    f.setAccessible(True)
+                    item = f.get(act_frag)
+                    if item is not None:
+                        item.setVisibility(View.GONE)
+                except Exception:
+                    pass
         except Exception:
             pass
 
@@ -697,7 +701,7 @@ class YiwayTweaksPlugin(BasePlugin):
                 if sel_n > 0 or self._select_mode:
                     top_tv.setText(tr("multiselect_hint", n=sel_n))
                 else:
-                    top_tv.setText(f"v{PLUGIN_VERSION}  •  {active_n}/{len(installed)}  •  {tr('brand_sub', ver=PLUGIN_VERSION, installed=len(installed), active=active_n).split('•', 1)[-1].strip()}")
+                    top_tv.setText(tr("brand_sub", ver=PLUGIN_VERSION, installed=len(installed), active=active_n))
             if badge_tv is not None:
                 if sel_n > 0 or self._select_mode:
                     bc = _i32(accent_color())
@@ -904,8 +908,19 @@ class YiwayTweaksPlugin(BasePlugin):
 
             # Give listView generous top/bottom padding so cards clear bottom nav bar!
             nav_h_px = _dp(78)
+            want_top = _dp(6)
+            want_bot = nav_h_px + _dp(28)
             lv.setClipToPadding(False)
-            lv.setPadding(0, _dp(8), 0, nav_h_px + _dp(24))
+            lv.setPadding(0, want_top, 0, want_bot)
+
+            class _KeepPad(dynamic_proxy(View.OnLayoutChangeListener)):
+                def onLayoutChange(inner_self, v, l, t, r, b, ol, ot, or_, ob):
+                    if v.getPaddingTop() != want_top or v.getPaddingBottom() < want_bot:
+                        v.setPadding(0, want_top, 0, max(want_bot, v.getPaddingBottom()))
+
+            kp = _KeepPad()
+            _PROXY_KEEP.append(kp)
+            lv.addOnLayoutChangeListener(kp)
 
             plugin_ref = self
 

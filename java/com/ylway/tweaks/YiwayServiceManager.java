@@ -348,21 +348,12 @@ public final class YiwayServiceManager {
         try {
             Class<?> svcCls = Class.forName("org.telegram.messenger.NotificationsService");
             Intent intent = new Intent(ctx, svcCls);
-            if (Build.VERSION.SDK_INT >= 26 && isForegroundMode() && !intentionalStop) {
-                try {
-                    ctx.startForegroundService(intent);
-                } catch (Throwable fgsEx) {
-                    Log.w(TAG, "startForegroundService blocked in bg: " + fgsEx.getClass().getSimpleName());
-                    try {
-                        ctx.startService(intent);
-                    } catch (Throwable ignored) {
-                    }
-                }
-            } else {
-                try {
-                    ctx.startService(intent);
-                } catch (Throwable ignored) {
-                }
+            // Always use startService (never startForegroundService) because NotificationsService
+            // may skip calling startForeground() on Android 12-16 -> ForegroundServiceDidNotStartInTimeException!
+            try {
+                ctx.startService(intent);
+            } catch (Throwable bgEx) {
+                Log.w(TAG, "startService blocked in bg: " + bgEx.getClass().getSimpleName());
             }
         } catch (Throwable t) {
             Log.w(TAG, "safeStartPushService warning: " + t.getMessage());
