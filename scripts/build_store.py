@@ -18,10 +18,21 @@ OLD_MODS = ROOT / "python" / "modules"
 OUT_STORE = ROOT / "store" / "tweaks"
 CATALOG = ROOT / "catalog.json"
 
-STORE_VERSION = "0.1"
+STORE_VERSION = "0.2"
 OWNER = "ver4y7"
 REPO = "ylwayTweaks"
 BRANCH = "main"
+
+TWEAK_VERSIONS = {
+    "background": "0.2",
+    "badge": "0.2",
+    "export": "0.2",
+    "photo": "0.2",
+    "pill": "0.2",
+    "messages": "0.2",
+    "zwy": "0.2",
+    "bot_login": "0.1",
+}
 
 # (id, section, title_en, title_ru, desc_en, desc_ru, old_file_if_wrapped, key_prefix_map, extra_assets)
 SPECS = [
@@ -152,7 +163,7 @@ def main():
         sha = hashlib.sha256(raw).hexdigest()
         tweaks_meta.append({
             "id": tid,
-            "version": STORE_VERSION,
+            "version": TWEAK_VERSIONS.get(tid, "0.1"),
             "section": section,
             "title": t_en,
             "title_ru": t_ru,

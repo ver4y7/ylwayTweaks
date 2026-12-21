@@ -46,9 +46,16 @@ class _ForceRezHook(MethodHook):
             pass
 
 
-def _gpp_dir():
+def _gpp_dir(ctx=None):
     try:
+        if ctx is not None and getattr(ctx, "mod_dir", ""):
+            cand = os.path.join(ctx.mod_dir, "gpp")
+            if os.path.isfile(os.path.join(cand, "main.py")):
+                return cand
         files_dir = str(ApplicationLoader.applicationContext.getFilesDir().getAbsolutePath())
+        store_cand = os.path.join(files_dir, "ylwayTweaks_store", "tweaks", "photo", "gpp")
+        if os.path.isfile(os.path.join(store_cand, "main.py")):
+            return store_cand
         bundled = os.path.join(files_dir, "plugins", "ElyxPlugins", "ylwayTweaks", "ylwayTweaks", "res", "gpp")
         if os.path.isfile(os.path.join(bundled, "main.py")):
             return bundled

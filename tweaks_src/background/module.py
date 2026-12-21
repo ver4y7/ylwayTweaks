@@ -270,6 +270,7 @@ def _pick_excluded(ctx):
         b.show()
     except Exception as e:
         log(f"[ylwayTweaks:background] excl picker warn: {e}")
+        BulletinHelper.show_error(f"Ошибка списка: {e}" if ru else f"Picker error: {e}", get_last_fragment())
 
 
 def get_status_badge(ctx) -> str:
@@ -410,17 +411,35 @@ def build_settings(ctx, sheet):
 
     def _restart():
         if svc is None:
+            BulletinHelper.show_error("Движок недоступен" if ru else "Service engine unavailable", get_last_fragment())
             return
+        BulletinHelper.show_info("Перезапуск движка…" if ru else "Restarting engine…", get_last_fragment())
 
         def _bg():
-            c = ctx.get_app_context()
-            svc.stopEngine(c)
-            time.sleep(0.4)
-            _sync_service(ctx)
-            svc.startEngine(c)
-            run_on_ui_thread(lambda: BulletinHelper.show_success(ctx.tr("applied"), get_last_fragment()))
+            try:
+                c = ctx.get_app_context()
+                svc.stopEngine(c)
+                time.sleep(0.4)
+                _sync_service(ctx)
+                svc.startEngine(c)
+                run_on_ui_thread(lambda: BulletinHelper.show_success("Движок перезапущен" if ru else "Engine restarted", get_last_fragment()))
+            except Exception as e:
+                run_on_ui_thread(lambda: BulletinHelper.show_error(f"Ошибка: {e}" if ru else f"Error: {e}", get_last_fragment()))
         run_on_queue(_bg, GLOBAL_QUEUE, 0)
 
+    def _stop():
+        if svc is None:
+            BulletinHelper.show_error("Движок недоступен" if ru else "Service engine unavailable", get_last_fragment())
+            return
+        run_on_queue(
+            lambda: (
+                svc.stopEngine(ctx.get_app_context()),
+                run_on_ui_thread(lambda: BulletinHelper.show_success("Движок остановлен" if ru else "Engine stopped", get_last_fragment())),
+            ),
+            GLOBAL_QUEUE,
+            0,
+        )
+
     sheet.new_group()
-    sheet.add_action("Перезапустить движок" if ru else "Restart engine", on_click=_restart, accent=True)
-    sheet.add_action("Остановить движок" if ru else "Stop engine", on_click=lambda: run_on_queue(lambda: svc.stopEngine(ctx.get_app_context()), GLOBAL_QUEUE, 0) if svc else None, danger=True)
+    sheet.add_action("Перезапустить движок" if ru else "Restart engine", "Останавливает и заново запускает фоновый сервис" if ru else "Stops and restarts the keep-alive service", on_click=_restart, accent=True)
+    sheet.add_action("Остановить движок" if ru else "Stop engine", "Убирает уведомление и отключает удержание" if ru else "Removes notification and stops keep-alive", on_click=_stop, danger=True)

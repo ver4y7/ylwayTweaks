@@ -394,8 +394,13 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     act = frag.getParentActivity()
     if act is None:
         return
+    ru = ctx.get_lang() == "ru"
     name = str(UserObject.getFirstName(user) or DialogObject.getName(user) or "User")
     account = int(frag.getCurrentAccount())
+    my_uid = int(UserConfig.getInstance(account).getClientUserId())
+    peer_uid = _get_peer_id(user)
+    is_self = (peer_uid > 0 and peer_uid == my_uid)
+
     has_ch = ch_info is not None
     is_epic = bool(has_ch and ch_info["tier"] == 2)
     is_ch_dev = bool(has_ch and ch_info["tier"] == 3)
@@ -404,55 +409,30 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     etg_col = accent_color()
     is_side_by_side = bool(has_ch and (etg_meta["is_custom"] or etg_meta["is_dev"]))
 
+    etg_back_num = f"#{etg_meta['num']}" if etg_meta.get("num") is not None else ""
+    ch_back_num = f"#{ch_info['num']}" if (has_ch and ch_info.get("num") is not None) else ("Dev" if is_ch_dev else "")
+
     sheet_ref = [None]
     card = LinearLayout(act)
     card.setOrientation(LinearLayout.VERTICAL)
     card.setGravity(Gravity.CENTER_HORIZONTAL)
-    card.setPadding(_dp(18), _dp(18), _dp(18), _dp(20))
+    card.setPadding(_dp(18), _dp(16), _dp(18), _dp(20))
 
-    # Clean 3D Badge Header:
-    # - Standard ETG arrow alone: real OpenGL SupporterArrowView (NO sparkles!)
-    # - Custom $50 / Epic Blue Cherry: extruded 3D perspective + rotating MD3 scalloped halo + visible sparkles!
-    # - Classic burgundy Cherry: extruded 3D perspective + rotating MD3 scalloped halo, NO sparkles!
-    badge_java = ctx.get_java_class("com.ylway.tweaks.YiwayDualBadgeView")
-    rp = None
-    try:
-        rp = frag.getResourceProvider()
-    except Exception:
-        pass
-    if badge_java is not None:
-        try:
-            if is_side_by_side:
-                hdr = badge_java.createSideBySideHeader(
-                    act, account, int(etg_meta["doc_id"]), int(ch_doc),
-                    int(etg_col), bool(etg_meta["is_custom"]), bool(is_epic), bool(is_ch_dev), bool(is_epic),
-                )
-            elif etg_meta["has_etg"] and has_ch:
-                dual_doc = EMOJI_DUAL_EPIC if is_epic else EMOJI_DUAL_STD
-                hdr = badge_java.createCombined3DHeader(
-                    act, account, int(dual_doc), int(etg_col), bool(is_epic), bool(is_epic),
-                )
-            elif etg_meta["has_etg"] and not etg_meta["is_custom"]:
-                num_str = f"#{etg_meta['num']}" if etg_meta["num"] is not None else ""
-                hdr = badge_java.createNative3DArrowHeader(act, rp, num_str, int(etg_col))
-            elif etg_meta["has_etg"]:
-                # Custom $50 ETG-only badge: extruded 3D + sparkles!
-                hdr = badge_java.createCombined3DHeader(
-                    act, account, int(etg_meta["doc_id"]), int(etg_col), False, True,
-                )
-            else:
-                # Cherry-only: sparkles ONLY for Epic Blue!
-                hdr = badge_java.createCombined3DHeader(
-                    act, account, int(ch_doc), int(cherry_col), bool(is_epic), bool(is_epic),
-                )
-            card.addView(hdr)
-        except Exception as e:
-            log(f"[ylwayTweaks:badge] 3D header warn: {e}")
+    # v0.2 Top bar: Nickname pill on LEFT, badge counter pills stacked on RIGHT (Cherry below Arrow/Custom!)
+    top_bar = LinearLayout(act)
+    top_bar.setOrientation(LinearLayout.HORIZONTAL)
+    top_bar.setGravity(Gravity.TOP)
 
-    # Counter pills directly under icons (Custom / Epic strictly English!)
-    pills_row = LinearLayout(act)
-    pills_row.setOrientation(LinearLayout.HORIZONTAL)
-    pills_row.setGravity(Gravity.CENTER)
+    name_pill = _make_pill(act, name, alpha_color(etg_col, 0x26), etg_col)
+    name_pill.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5)
+    name_pill.setPadding(_dp(14), _dp(7), _dp(14), _dp(7))
+    top_bar.addView(name_pill, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+
+    top_bar.addView(View(act), LinearLayout.LayoutParams(0, 1, 1.0))
+
+    right_pills = LinearLayout(act)
+    right_pills.setOrientation(LinearLayout.VERTICAL)
+    right_pills.setGravity(Gravity.END)
 
     if etg_meta["has_etg"]:
         if etg_meta["is_custom"]:
@@ -464,10 +444,7 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
         if etg_meta["num"] is not None:
             etg_lbl += f" #{etg_meta['num']}"
         p_etg = _make_pill(act, etg_lbl, alpha_color(etg_col, 0x26), etg_col)
-        lp1 = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
-        if has_ch:
-            lp1.rightMargin = _dp(8)
-        pills_row.addView(p_etg, lp1)
+        right_pills.addView(p_etg, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
 
     if has_ch:
         ch_lbl = ctx.tr("cb_cherry_dev_label") if is_ch_dev else (
@@ -476,32 +453,68 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
         if ch_info.get("num") is not None:
             ch_lbl += f" #{ch_info['num']}"
         p_ch = _make_pill(act, ch_lbl, alpha_color(cherry_col, 0x26), cherry_col)
-        pills_row.addView(p_ch, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        lp_ch = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+        if etg_meta["has_etg"]:
+            lp_ch.topMargin = _dp(5)
+        right_pills.addView(p_ch, lp_ch)
 
-    lp_p = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-    lp_p.topMargin = _dp(4)
-    card.addView(pills_row, lp_p)
+    top_bar.addView(right_pills, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+    card.addView(top_bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-    # Support / Team role text (exteraGram & Cherrygram ALWAYS English!)
-    ru = ctx.get_lang() == "ru"
+    # 3D Badge Header with volumetric scalloped backdrop & engraved BACK number on ALL badges!
+    badge_java = ctx.get_java_class("com.ylway.tweaks.YiwayDualBadgeView")
+    rp = None
+    try:
+        rp = frag.getResourceProvider()
+    except Exception:
+        pass
+    if badge_java is not None:
+        try:
+            if is_side_by_side:
+                hdr = badge_java.createSideBySideHeader(
+                    act, account, int(etg_meta["doc_id"]), int(ch_doc),
+                    int(etg_col), bool(etg_meta["is_custom"] or etg_meta["is_dev"]),
+                    bool(is_epic), bool(is_ch_dev), bool(is_epic),
+                    etg_back_num, ch_back_num,
+                )
+            elif etg_meta["has_etg"] and has_ch:
+                dual_doc = EMOJI_DUAL_EPIC if is_epic else EMOJI_DUAL_STD
+                hdr = badge_java.createCombined3DHeader(
+                    act, account, int(dual_doc), int(etg_col), bool(is_epic), bool(is_epic),
+                    f"{etg_back_num} {ch_back_num}".strip(),
+                )
+            elif etg_meta["is_dev"]:
+                # Team members get their REAL system icon in 3D with volumetric halo & particles!
+                dev_doc = int(etg_meta["doc_id"]) if etg_meta.get("doc_id") else ETG_SUPPORTER_DOC
+                hdr = badge_java.createCombined3DHeader(
+                    act, account, dev_doc, int(etg_col), False, True, etg_back_num,
+                )
+            elif etg_meta["has_etg"] and not etg_meta["is_custom"]:
+                hdr = badge_java.createNative3DArrowHeader(act, rp, etg_back_num, int(etg_col))
+            elif etg_meta["has_etg"]:
+                hdr = badge_java.createCombined3DHeader(
+                    act, account, int(etg_meta["doc_id"]), int(etg_col), False, True, etg_back_num,
+                )
+            else:
+                # Cherry-only: sparkles ONLY for Epic Blue, back number on ALL!
+                hdr = badge_java.createCombined3DHeader(
+                    act, account, int(ch_doc), int(cherry_col), bool(is_epic), bool(is_epic), ch_back_num,
+                )
+            card.addView(hdr)
+        except Exception as e:
+            log(f"[ylwayTweaks:badge] 3D header warn: {e}")
+
+    # Role text ONLY for dev team members (regular supporter line removed per v0.2 design!)
     if etg_meta["is_dev"] and not has_ch:
-        msg = f"{name} — команда exteraGram" if ru else f"{name} is part of the exteraGram team"
-    elif etg_meta["has_etg"] and has_ch:
-        msg = ctx.tr("cb_supports_both", name=name)
-    elif has_ch:
-        msg = ctx.tr("cb_supports_cherry", name=name)
-    else:
-        msg = ctx.tr("cb_supports_etg", name=name)
-
-    tv_msg = TextView(act)
-    tv_msg.setText(msg)
-    tv_msg.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18.5)
-    tv_msg.setTypeface(Typeface.DEFAULT_BOLD)
-    tv_msg.setTextColor(text_primary())
-    tv_msg.setGravity(Gravity.CENTER)
-    lp_m = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-    lp_m.topMargin = _dp(12)
-    card.addView(tv_msg, lp_m)
+        tv_role = TextView(act)
+        tv_role.setText(f"{name} — команда exteraGram" if ru else f"{name} is part of the exteraGram team")
+        tv_role.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17.5)
+        tv_role.setTypeface(Typeface.DEFAULT_BOLD)
+        tv_role.setTextColor(text_primary())
+        tv_role.setGravity(Gravity.CENTER)
+        lp_r = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        lp_r.topMargin = _dp(8)
+        card.addView(tv_role, lp_r)
 
     # Formatted custom caption with REAL clickable markdown links!
     if etg_meta.get("text"):
@@ -542,7 +555,7 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
         apply_press_scale(ctx.plugin, btn)
         return btn
 
-    # System / Developer team badges: ONLY 3D icon + role/caption + Close button (no Donate / How to get / Perks!)
+    # System / Developer team badges: ONLY 3D icon + role/caption + Close button!
     if etg_meta["is_dev"] and not has_ch:
         close_only = _mk_btn(ctx.tr("close"), True, lambda: sheet_ref[0].dismiss())
         lp_cl = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
@@ -551,9 +564,12 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
         sheet_ref[0] = present_clean_sheet(ctx.plugin, act, card, canvas_bg_color())
         return
 
-    # Inline expandable panel with REAL native exteraGram perks & "How to get" icons!
+    # Inline expandable panel with smooth M3 Expressive animation!
     is_custom_or_side = bool(is_side_by_side or etg_meta["is_custom"])
-    sec_label_closed = ctx.tr("cb_how_to_get") if is_custom_or_side else ctx.tr("cb_perks_btn")
+    if is_self:
+        sec_label_closed = "Ваши возможности" if ru else "Your perks"
+    else:
+        sec_label_closed = ctx.tr("cb_how_to_get") if is_custom_or_side else ctx.tr("cb_perks_btn")
 
     info_box = LinearLayout(act)
     info_box.setOrientation(LinearLayout.VERTICAL)
@@ -567,12 +583,35 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     populated = False
     if badge_java is not None:
         try:
-            if is_custom_or_side:
+            if is_custom_or_side and not is_self:
                 populated = bool(badge_java.populateNativeHowToGet(info_box, act, rp, bool(etg_meta["is_custom"])))
             else:
                 populated = bool(badge_java.populateNativePerks(info_box, act, rp))
         except Exception as e:
             log(f"[ylwayTweaks:badge] native perks warn: {e}")
+
+    # In self profile (@ylwey): put Early builds channel & Transfer to another account INSIDE the expanded panel!
+    if is_self:
+        actions_row = LinearLayout(act)
+        actions_row.setOrientation(LinearLayout.VERTICAL)
+        actions_row.setPadding(_dp(6), _dp(8), _dp(6), _dp(4))
+        b_early = _mk_btn(
+            "Канал ранних сборок" if ru else "Early builds channel",
+            False,
+            lambda: (sheet_ref[0].dismiss(), MessagesController.getInstance(account).openByUserName("exteraGram", frag, 1)),
+        )
+        b_transfer = _mk_btn(
+            "Передать другому аккаунту" if ru else "Transfer to another account",
+            False,
+            lambda: (sheet_ref[0].dismiss(), _open_donations(frag, False)),
+        )
+        actions_row.addView(b_early, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        lp_tr = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        lp_tr.topMargin = _dp(6)
+        actions_row.addView(b_transfer, lp_tr)
+        info_box.addView(actions_row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        populated = True
+
     if not populated:
         if is_custom_or_side:
             info_body = ctx.tr("cb_howto_body") if has_ch else ctx.tr("cb_howto_custom_only")
@@ -598,12 +637,21 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     expanded = [False]
     sec_btn_ref = [None]
 
+    def _smooth_transition():
+        try:
+            tm = JClass.forName("android.transition.TransitionManager")
+            tm.getMethod("beginDelayedTransition", JClass.forName("android.view.ViewGroup")).invoke(None, card)
+        except Exception:
+            pass
+
     def _toggle_info():
         expanded[0] = not expanded[0]
+        _smooth_transition()
         if expanded[0]:
             info_box.setAlpha(0.0)
+            info_box.setScaleY(0.92)
             info_box.setVisibility(View.VISIBLE)
-            info_box.animate().alpha(1.0).setDuration(180).start()
+            info_box.animate().alpha(1.0).scaleY(1.0).setDuration(260).start()
             sec_btn_ref[0].setText(ctx.tr("ok"))
         else:
             info_box.setVisibility(View.GONE)
@@ -611,13 +659,15 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
 
     sec_btn = _mk_btn(sec_label_closed, False, _toggle_info)
     sec_btn_ref[0] = sec_btn
-    if is_custom_or_side:
+    if is_self:
+        pri_btn = _mk_btn(ctx.tr("close"), True, lambda: sheet_ref[0].dismiss())
+    elif is_custom_or_side:
         pri_btn = _mk_btn(ctx.tr("cb_donate"), True, lambda: (sheet_ref[0].dismiss(), _open_donations(frag, True)))
     else:
         pri_btn = _mk_btn(ctx.tr("ok"), True, lambda: sheet_ref[0].dismiss())
 
     lp_s = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-    lp_s.topMargin = _dp(16)
+    lp_s.topMargin = _dp(14)
     card.addView(sec_btn, lp_s)
     lp_pr = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
     lp_pr.topMargin = _dp(8)

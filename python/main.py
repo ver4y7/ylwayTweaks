@@ -719,14 +719,16 @@ class YiwayTweaksPlugin(BasePlugin):
         if pair is None:
             return
         mod, mctx = pair
-        ver = meta.get("version", "0.1")
-        sheet = M3SheetBuilder(self, act, self._tweak_title(meta), f"v{ver} • {self._tweak_desc(meta)}")
-        sheet.new_group()
-        sheet.add_switch(
-            mod.ENABLED_KEY,
-            tr("enable_tweak"),
-            default=self.config.get_bool(mod.ENABLED_KEY, True),
-            on_change=lambda v: self._toggle_module(tid, v),
+        ver = meta.get("version", "0.2")
+        sheet = M3SheetBuilder(
+            self,
+            act,
+            self._tweak_title(meta),
+            self._tweak_desc(meta),
+            version=ver,
+            toggle_key=mod.ENABLED_KEY,
+            toggle_default=self.config.get_bool(mod.ENABLED_KEY, True),
+            on_toggle=lambda v: self._toggle_module(tid, v),
         )
         try:
             mod.build_settings(mctx, sheet)
@@ -912,10 +914,22 @@ class YiwayTweaksPlugin(BasePlugin):
         idx = int(idx)
         if idx == self._current_tab:
             return
+        direction = 1 if idx > self._current_tab else -1
         self._current_tab = idx
         if idx == 1 and not load_cached_catalog(self.config.get_store_dir()).get("tweaks"):
             self._refresh_catalog(notify=False)
         self._reload_ui()
+        # Smooth M3 Expressive slide + fade transition when switching tabs!
+        try:
+            frag = get_last_fragment()
+            lv = frag.getListView() if (frag is not None and hasattr(frag, "getListView")) else None
+            if lv is not None:
+                lv.animate().cancel()
+                lv.setAlpha(0.35)
+                lv.setTranslationX(_dp(18 * direction))
+                lv.animate().alpha(1.0).translationX(0.0).setDuration(240).start()
+        except Exception:
+            pass
 
     def _make_installed_card(self, tid: str, meta: dict, cat_map: dict, pos: int, total: int):
         def _create(ctx, _rp, _ad, _lv):

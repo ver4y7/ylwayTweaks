@@ -520,12 +520,43 @@ def make_custom_row(create_view_fn):
 # MD3 BottomSheet Builder (Clean 28dp rounded top + floating handle + 1s live ticks!)
 # ==============================================================================
 
+def make_morph_checkbox(plugin, ctx, checked: bool, on_toggle):
+    """M3 Expressive morphing checkbox (rounded square -> scalloped cookie with animated checkmark)."""
+    m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if plugin else None
+    if m3 is not None:
+        try:
+            return m3.createM3MorphCheckbox(ctx, bool(checked), make_bool_cb(on_toggle))
+        except Exception:
+            pass
+    return make_switch_view(plugin, ctx, checked, on_toggle)
+
+
+def make_split_button(plugin, ctx, primary_label: str, on_primary, on_toggle_expand):
+    """Optical M3 Expressive split button (left action + right morphing chevron)."""
+    m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if plugin else None
+    if m3 is not None:
+        try:
+            return m3.createSplitButton(
+                ctx,
+                str(primary_label),
+                make_bool_cb(lambda _v: on_primary()),
+                make_bool_cb(on_toggle_expand),
+            )
+        except Exception:
+            pass
+    return make_pill_button(plugin, ctx, primary_label, True, lambda _v: on_primary())
+
+
 class M3SheetBuilder:
-    def __init__(self, plugin, act, title: str, subtitle: str = ""):
+    def __init__(self, plugin, act, title: str, subtitle: str = "", version: str = "", toggle_key: str = "", toggle_default: bool = True, on_toggle=None):
         self.plugin = plugin
         self.act = act
         self.title = title
         self.subtitle = subtitle
+        self.version = str(version or "")
+        self.toggle_key = str(toggle_key or "")
+        self.toggle_default = bool(toggle_default)
+        self.on_toggle = on_toggle
         self._sheet = None
         self._groups = []
         self._current_group = None
@@ -817,33 +848,102 @@ class M3SheetBuilder:
     def show(self):
         ctx = self.act
         bg_col = canvas_bg_color()
+        hdr_col = surface_color()
         card = LinearLayout(ctx)
         card.setOrientation(LinearLayout.VERTICAL)
 
+        # Rounded-bottom (28dp outer) header that can ALSO be dragged downward to dismiss!
         hdr = LinearLayout(ctx)
         hdr.setOrientation(LinearLayout.VERTICAL)
-        hdr.setPadding(_dp(20), _dp(18), _dp(20), _dp(10))
+        hdr.setPadding(_dp(20), _dp(18), _dp(18), _dp(14))
+        hdr_bg = GradientDrawable()
+        r28 = _dpf(28.0)
+        hdr_bg.setColor(_i32(hdr_col))
+        hdr_bg.setCornerRadii([r28, r28, r28, r28, r28, r28, r28, r28])
+        hdr.setBackground(hdr_bg)
+
+        title_row = LinearLayout(ctx)
+        title_row.setOrientation(LinearLayout.HORIZONTAL)
+        title_row.setGravity(Gravity.CENTER_VERTICAL)
+
         t_tv = TextView(ctx)
         t_tv.setText(self.title)
         t_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20)
         t_tv.setTypeface(Typeface.DEFAULT_BOLD)
         t_tv.setTextColor(text_primary())
-        hdr.addView(t_tv)
+        title_row.addView(t_tv, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+
+        if self.version:
+            acc = accent_color()
+            ver_pill = make_pill_badge(ctx, f"v{self.version}", alpha_color(acc, 0x26), acc)
+            lp_v = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+            lp_v.leftMargin = _dp(8)
+            title_row.addView(ver_pill, lp_v)
+
+        # Spacer pushes the enable toggle to the right edge of the header
+        spacer = View(ctx)
+        title_row.addView(spacer, LinearLayout.LayoutParams(0, 1, 1.0))
+
+        body_wrap_ref = [None]
+
+        def _apply_enabled_state(is_on: bool, animate: bool = True):
+            bw = body_wrap_ref[0]
+            if bw is None:
+                return
+            if animate:
+                if is_on:
+                    bw.setVisibility(View.VISIBLE)
+                    bw.animate().alpha(1.0).scaleY(1.0).setDuration(220).start()
+                else:
+                    bw.animate().alpha(0.0).scaleY(0.96).setDuration(190).withEndAction(
+                        _keep(type("_H", (dynamic_proxy(JRunnable),), {"run": lambda _s: bw.setVisibility(View.GONE)})())
+                    ).start()
+            else:
+                bw.setAlpha(1.0 if is_on else 0.0)
+                bw.setVisibility(View.VISIBLE if is_on else View.GONE)
+
+        init_on = True
+        if self.toggle_key:
+            init_on = self.plugin.config.get_bool(self.toggle_key, self.toggle_default)
+
+            def _hdr_toggle(val):
+                self.plugin.config.set(self.toggle_key, bool(val))
+                _apply_enabled_state(bool(val), animate=True)
+                if self.on_toggle is not None:
+                    self.on_toggle(bool(val))
+                self.refresh_live()
+
+            sw = make_switch_view(self.plugin, ctx, init_on, _hdr_toggle)
+            title_row.addView(sw)
+
+        hdr.addView(title_row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         if self.subtitle:
             s_tv = TextView(ctx)
             s_tv.setText(self.subtitle)
             s_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.6)
             s_tv.setTextColor(text_secondary())
             lp_s = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-            lp_s.topMargin = _dp(2)
+            lp_s.topMargin = _dp(4)
             hdr.addView(s_tv, lp_s)
         card.addView(hdr, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
+        # Smooth gradient transition below the rounded header
+        m3 = self.plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if self.plugin else None
+        if m3 is not None:
+            try:
+                card.addView(m3.createGradientFade(ctx, int(_i32(hdr_col)), 12.0, True))
+            except Exception:
+                pass
+
         scroll = ScrollView(ctx)
         scroll.setVerticalScrollBarEnabled(False)
+        scroll_inner = LinearLayout(ctx)
+        scroll_inner.setOrientation(LinearLayout.VERTICAL)
+
         content = LinearLayout(ctx)
         content.setOrientation(LinearLayout.VERTICAL)
-        content.setPadding(_dp(12), _dp(2), _dp(12), _dp(20))
+        content.setPadding(_dp(12), _dp(2), _dp(12), _dp(4))
+        body_wrap_ref[0] = content
 
         visible_groups = [g for g in self._groups if g["items"]]
         for g_idx, grp in enumerate(visible_groups):
@@ -862,9 +962,11 @@ class M3SheetBuilder:
                 if i > 0:
                     lp.topMargin = _dp(2.5)
                 elif g_idx > 0 and not grp["header"]:
-                    # Generous gap between headerless groups (fixes cramped Stop Downloads!)
                     lp.topMargin = _dp(14)
                 content.addView(item_v, lp)
+
+        scroll_inner.addView(content, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        _apply_enabled_state(init_on, animate=False)
 
         close_btn = TextView(ctx)
         close_btn.setText(tr("close"))
@@ -882,13 +984,24 @@ class M3SheetBuilder:
         close_btn.setOnClickListener(make_click(lambda _v: self.dismiss()))
         apply_press_scale(self.plugin, close_btn)
         lp_btn = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        lp_btn.topMargin = _dp(16)
-        content.addView(close_btn, lp_btn)
+        lp_btn.setMargins(_dp(12), _dp(12), _dp(12), _dp(20))
+        scroll_inner.addView(close_btn, lp_btn)
 
-        scroll.addView(content, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        scroll.addView(scroll_inner, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         card.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         self._sheet = present_clean_sheet(self.plugin, ctx, card, bg_col, on_dismiss=self._stop_ticker)
+        # Allow dragging DOWN anywhere on the header card to dismiss smoothly!
+        if m3 is not None and self._sheet is not None:
+            try:
+                outer_root = card.getParent()
+                if outer_root is not None:
+                    class _HdrDis(dynamic_proxy(JRunnable)):
+                        def run(inner_self):
+                            self.dismiss()
+                    m3.attachHandleDragToDismiss(hdr, outer_root, _keep(_HdrDis()))
+            except Exception:
+                pass
         self._start_ticker()
         return self._sheet
 

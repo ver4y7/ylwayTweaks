@@ -5,7 +5,7 @@ import os
 import time
 
 PLUGIN_ID = "ylwayTweaks"
-PLUGIN_VERSION = "0.1"
+PLUGIN_VERSION = "0.2"
 DEFAULT_GH_OWNER = "ver4y7"
 DEFAULT_GH_REPO = "ylwayTweaks"
 DEFAULT_GH_BRANCH = "main"
@@ -96,7 +96,8 @@ DEFAULTS = {
     "badge_refresh_hours": 2,
 
     # Plugin Export
-    "export_default_format": 1,      # 0=single, 1=bundle (.ylwaypkg)
+    "export_default_format": 1,      # 0=single, 1=bundle (.ypkg)
+    "export_trigger_word": "export",
     "export_include_settings": True,
     "export_include_data": True,
     "export_include_folders": True,

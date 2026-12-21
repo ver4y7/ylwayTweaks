@@ -102,6 +102,18 @@ public final class YiwayDualBadgeView {
             boolean isEpicBlue,
             boolean showParticles
     ) {
+        return createCombined3DHeader(ctx, account, docId, accentColor, isEpicBlue, showParticles, "");
+    }
+
+    public static FrameLayout createCombined3DHeader(
+            Context ctx,
+            int account,
+            long docId,
+            int accentColor,
+            boolean isEpicBlue,
+            boolean showParticles,
+            String backNumberText
+    ) {
         FrameLayout root = new FrameLayout(ctx);
         root.setBackgroundColor(Color.TRANSPARENT);
         root.setClipChildren(false);
@@ -113,7 +125,7 @@ public final class YiwayDualBadgeView {
         int glowColor = isEpicBlue ? CHERRY_EPIC_GLOW : accentColor;
         Badge3DCanvas badgeView = new Badge3DCanvas(
                 ctx, account, docId, accentColor, glowColor, 120f,
-                showParticles ? 92 : 46, showParticles, true
+                showParticles ? 92 : 46, showParticles, true, backNumberText
         );
         int size = YiwayDexBridge.dp(158f);
         root.addView(badgeView, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
@@ -130,6 +142,22 @@ public final class YiwayDualBadgeView {
             boolean cherryEpicBlue,
             boolean cherryDev,
             boolean showCherryParticles
+    ) {
+        return createSideBySideHeader(ctx, account, leftDocId, cherryDocId, leftTint, leftIsCustom, cherryEpicBlue, cherryDev, showCherryParticles, "", "");
+    }
+
+    public static FrameLayout createSideBySideHeader(
+            Context ctx,
+            int account,
+            long leftDocId,
+            long cherryDocId,
+            int leftTint,
+            boolean leftIsCustom,
+            boolean cherryEpicBlue,
+            boolean cherryDev,
+            boolean showCherryParticles,
+            String leftBackNumber,
+            String cherryBackNumber
     ) {
         FrameLayout root = new FrameLayout(ctx);
         root.setBackgroundColor(Color.TRANSPARENT);
@@ -149,7 +177,7 @@ public final class YiwayDualBadgeView {
         int size = YiwayDexBridge.dp(132f);
         Badge3DCanvas left = new Badge3DCanvas(
                 ctx, account, leftDocId, leftTint, leftTint, 92f,
-                leftIsCustom ? 82 : 48, leftIsCustom, true
+                leftIsCustom ? 82 : 48, leftIsCustom, true, leftBackNumber
         );
         LinearLayout.LayoutParams lpL = new LinearLayout.LayoutParams(size, size);
         lpL.rightMargin = YiwayDexBridge.dp(14f);
@@ -159,7 +187,7 @@ public final class YiwayDualBadgeView {
         int cherryGlow = cherryEpicBlue ? CHERRY_EPIC_GLOW : cherryColor;
         Badge3DCanvas right = new Badge3DCanvas(
                 ctx, account, cherryDocId, cherryColor, cherryGlow, 92f,
-                showCherryParticles ? 96 : 42, showCherryParticles, true
+                showCherryParticles ? 96 : 42, showCherryParticles, true, cherryBackNumber
         );
         row.addView(right, new LinearLayout.LayoutParams(size, size));
 
@@ -441,6 +469,8 @@ public final class YiwayDualBadgeView {
         private final int iconPx;
         private final boolean showSparkles;
         private final boolean showScallop;
+        private final String backNumberText;
+        private final Paint backNumPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         private Drawable emojiDrawable;
         private PorterDuffColorFilter mainFilter;
@@ -479,6 +509,10 @@ public final class YiwayDualBadgeView {
         private ValueAnimator loopAnim;
 
         Badge3DCanvas(Context ctx, int account, long docId, int accentColor, int glowColor, float iconDp, int glowAlpha, boolean showSparkles, boolean showScallop) {
+            this(ctx, account, docId, accentColor, glowColor, iconDp, glowAlpha, showSparkles, showScallop, "");
+        }
+
+        Badge3DCanvas(Context ctx, int account, long docId, int accentColor, int glowColor, float iconDp, int glowAlpha, boolean showSparkles, boolean showScallop, String backNumberText) {
             super(ctx);
             this.account = account;
             this.docId = docId;
@@ -489,6 +523,12 @@ public final class YiwayDualBadgeView {
             this.iconPx = YiwayDexBridge.dp(iconDp);
             this.showSparkles = showSparkles;
             this.showScallop = showScallop;
+            this.backNumberText = backNumberText != null ? backNumberText.trim() : "";
+            this.backNumPaint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            this.backNumPaint.setTextAlign(Paint.Align.CENTER);
+            this.backNumPaint.setTextSize(YiwayDexBridge.dpf(Math.max(13f, iconDp * 0.17f)));
+            this.backNumPaint.setColor(YiwayM3eUi.resolveContrastOnColor(accentColor));
+            this.backNumPaint.setShadowLayer(YiwayDexBridge.dpf(2.5f), 0f, YiwayDexBridge.dpf(1f), 0x88000000);
             this.mainFilter = new PorterDuffColorFilter(accentColor, PorterDuff.Mode.SRC_IN);
             this.edgeFilter = new PorterDuffColorFilter(darkenColor(accentColor, 0.78f), PorterDuff.Mode.SRC_IN);
             this.depthFilter = new PorterDuffColorFilter(depthColor, PorterDuff.Mode.SRC_IN);
@@ -746,21 +786,26 @@ public final class YiwayDualBadgeView {
             }
             sampleEdgeColorIfNeeded(canOverride);
 
-            // MD3 scalloped medallion halo ATTACHED behind the solid 3D coin
+            // 3D volumetric scalloped medallion halo (6 dense layers behind the badge coin!)
             if (showScallop) {
-                canvas.save();
-                camera.save();
-                camera.setLocation(0f, 0f, -9f);
-                camera.rotateX(drawRotX);
-                camera.rotateY(drawRotY);
-                camera.translate(0f, 0f, frontFacing ? YiwayDexBridge.dpf(10.5f) : -YiwayDexBridge.dpf(10.5f));
-                camera.getMatrix(matrix);
-                camera.restore();
-                canvas.concat(matrix);
                 buildScallopPath(iconPx * 0.58f, 8, iconPx * 0.055f, idlePhase * 0.55f);
-                scallopPaint.setColor(Color.argb(48, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)));
-                canvas.drawPath(scallopPath, scallopPaint);
-                canvas.restore();
+                float haloBaseZ = frontFacing ? YiwayDexBridge.dpf(9.2f) : -YiwayDexBridge.dpf(9.2f);
+                float haloStep = YiwayDexBridge.dpf(0.85f);
+                for (int hl = 5; hl >= 0; hl--) {
+                    canvas.save();
+                    camera.save();
+                    camera.setLocation(0f, 0f, -9f);
+                    camera.rotateX(drawRotX);
+                    camera.rotateY(drawRotY);
+                    camera.translate(0f, 0f, haloBaseZ + (frontFacing ? hl * haloStep : -hl * haloStep));
+                    camera.getMatrix(matrix);
+                    camera.restore();
+                    canvas.concat(matrix);
+                    int shade = 34 + (5 - hl) * 10;
+                    scallopPaint.setColor(Color.argb(Math.min(82, shade), Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)));
+                    canvas.drawPath(scallopPath, scallopPaint);
+                    canvas.restore();
+                }
             }
 
             // Solid stacked extrusion: 23 dense layers from -halfDepth to +halfDepth (step ~0.58dp -> ZERO hollow gap!)
@@ -808,6 +853,25 @@ public final class YiwayDualBadgeView {
             if (emojiDrawable != null) {
                 emojiDrawable.setColorFilter(null);
                 emojiDrawable.setAlpha(255);
+            }
+
+            // Engraved number on the BACK side of EVERY badge (including Cherrygram & Custom!)
+            if (!frontFacing && !backNumberText.isEmpty()) {
+                canvas.save();
+                camera.save();
+                camera.setLocation(0f, 0f, -9f);
+                camera.rotateX(drawRotX);
+                camera.rotateY(drawRotY);
+                camera.translate(0f, 0f, (halfCount + 1.2f) * sliceStep);
+                camera.getMatrix(matrix);
+                camera.restore();
+                canvas.concat(matrix);
+                // Un-mirror horizontally so the number reads left-to-right when viewed from behind!
+                canvas.scale(-1f, 1f);
+                Paint.FontMetrics fm = backNumPaint.getFontMetrics();
+                float textY = -(fm.ascent + fm.descent) / 2f;
+                canvas.drawText(backNumberText, 0f, textY, backNumPaint);
+                canvas.restore();
             }
             canvas.restore();
         }

@@ -2,7 +2,7 @@
   "schema": 3,
   "plugin_id": "ylwayTweaks",
   "author": "@ylway",
-  "version": "0.1",
+  "version": "0.2",
   "target_etg": "13.4.6",
   "repo": {
     "provider": "github",
@@ -11,22 +11,22 @@
     "branch": "main"
   },
   "loader": {
-    "version": "0.1",
+    "version": "0.2",
     "asset": "ylwayTweaks.elyx",
     "url": "https://github.com/ver4y7/ylwayTweaks/releases/latest"
   },
   "tweaks": [
     {
       "id": "background",
-      "version": "0.1",
+      "version": "0.2",
       "section": "bg",
       "title": "Background",
       "title_ru": "Фон",
       "desc": "Unified Async keep-alive, Foreground Service & plugin hibernation",
       "desc_ru": "Объединяет Async, Foreground Service и гибернацию плагинов",
       "package": "store/tweaks/background.zip",
-      "size_bytes": 5140,
-      "sha256": "c858df9137b2f8d965a833a109cf8f7828bdd367d9f6368ba50d83dd1d298bea"
+      "size_bytes": 5427,
+      "sha256": "9bfd6aa416c5ee535dc3fa133f6eccb18fa70911605c29bc2f2206fff10fc573"
     },
     {
       "id": "download",
@@ -42,31 +42,31 @@
     },
     {
       "id": "badge",
-      "version": "0.1",
+      "version": "0.2",
       "section": "ui",
       "title": "Badge",
       "title_ru": "Значок",
       "desc": "Cherrygram badges, Epic tiers, Custom $50 badges & 3D showcase",
       "desc_ru": "Значки Cherrygram, Epic-уровни, Custom $50 бейджи и 3D-окно",
       "package": "store/tweaks/badge.zip",
-      "size_bytes": 9999,
-      "sha256": "b551db5df4a7e1bb270148008bba56e7ea1df619dfa8df70b9fd76a1b37162dc"
+      "size_bytes": 10579,
+      "sha256": "e65a332995aa9bc0375572bf4e0a8bebe7c9503b7575ecff8fe2a2872ba5df58"
     },
     {
       "id": "photo",
-      "version": "0.1",
+      "version": "0.2",
       "section": "ui",
       "title": "Photo",
       "title_ru": "Фото",
       "desc": "HiRez HD 4080px + Google Photo Picker in attachment menu",
       "desc_ru": "HiRez HD 4080px + Google Photo Picker в меню вложений",
       "package": "store/tweaks/photo.zip",
-      "size_bytes": 29797,
-      "sha256": "8c6d61bc04b02acf92b0dd37a27a2d29307abb4fb0f721f7d202e48cad061458"
+      "size_bytes": 29827,
+      "sha256": "6c32ba78bd9869616d99c01f71c40e32cf98841e8832e83759a70f39bde4cf00"
     },
     {
       "id": "pill",
-      "version": "0.1",
+      "version": "0.2",
       "section": "ui",
       "title": "Pill",
       "title_ru": "Таблетка",
@@ -102,7 +102,7 @@
     },
     {
       "id": "zwy",
-      "version": "0.1",
+      "version": "0.2",
       "section": "ui",
       "title": "Zwy Tweaks",
       "title_ru": "Zwy Твики",
@@ -114,15 +114,15 @@
     },
     {
       "id": "export",
-      "version": "0.1",
+      "version": "0.2",
       "section": "tools",
       "title": "Plugin Export",
       "title_ru": "Экспорт плагинов",
       "desc": "Export/share .plugin, .elyx, .eaf & .ylwaypkg; import via file picker",
       "desc_ru": "Экспорт и отправка .plugin, .elyx, .eaf и .ylwaypkg; импорт через проводник",
       "package": "store/tweaks/export.zip",
-      "size_bytes": 3721,
-      "sha256": "984eb95ff97fb984ae1bacf1ef9dce7115e8fd256255aee9558fb23cc1698809"
+      "size_bytes": 6456,
+      "sha256": "ddde58b878240c6dee8113152af33cb9b32c4ec5e4fa2dad41663aa03f58830b"
     },
     {
       "id": "shortcuts",
@@ -162,7 +162,7 @@
     },
     {
       "id": "messages",
-      "version": "0.1",
+      "version": "0.2",
       "section": "tools",
       "title": "Message Editor",
       "title_ru": "Редактор сообщений",

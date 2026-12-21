@@ -614,6 +614,238 @@ public final class YiwayM3eUi {
         });
     }
 
+    /**
+     * M3 Expressive morphing checkbox:
+     * - Unchecked: muted rounded square
+     * - Checked: spring-morphs into an 8-lobe scalloped M3 Expressive shape with animated checkmark!
+     */
+    public static View createM3MorphCheckbox(Context ctx, boolean checked, final ValueCallback<Boolean> onToggle) {
+        final boolean[] state = new boolean[]{checked};
+        final int size = YiwayDexBridge.dp(26f);
+
+        final View cb = new View(ctx) {
+            private float p = checked ? 1f : 0f;
+            private ValueAnimator anim;
+            private final android.graphics.Paint fillPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Paint strokePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Paint checkPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Path path = new android.graphics.Path();
+
+            {
+                fillPaint.setStyle(android.graphics.Paint.Style.FILL);
+                strokePaint.setStyle(android.graphics.Paint.Style.STROKE);
+                strokePaint.setStrokeWidth(YiwayDexBridge.dpf(1.8f));
+                checkPaint.setStyle(android.graphics.Paint.Style.STROKE);
+                checkPaint.setStrokeWidth(YiwayDexBridge.dpf(2.2f));
+                checkPaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                checkPaint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            }
+
+            void setCheckedAnimated(boolean target) {
+                if (anim != null) anim.cancel();
+                final float from = p;
+                final float to = target ? 1f : 0f;
+                anim = ValueAnimator.ofFloat(from, to);
+                anim.setDuration(260L);
+                anim.setInterpolator(new OvershootInterpolator(1.25f));
+                anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                    @Override
+                    public void onAnimationUpdate(ValueAnimator a) {
+                        p = (Float) a.getAnimatedValue();
+                        invalidate();
+                    }
+                });
+                anim.start();
+            }
+
+            @Override
+            protected void onDraw(android.graphics.Canvas c) {
+                super.onDraw(c);
+                float pc = Math.max(0f, Math.min(1f, p));
+                boolean dark = YiwayDexBridge.isDarkTheme();
+                int accent = resolveAccentColor();
+                int muted = dark ? 0xFF3E4A56 : 0xFFC5CDD6;
+                int onAccent = resolveContrastOnColor(accent);
+
+                float cx = getWidth() / 2f;
+                float cy = getHeight() / 2f;
+                float baseR = Math.min(cx, cy) - YiwayDexBridge.dpf(2.0f);
+
+                // Morph from rounded square (p=0) to 8-lobe M3 Expressive cookie/squircle (p=1)
+                path.reset();
+                int steps = 64;
+                float amp = YiwayDexBridge.dpf(1.55f) * pc;
+                for (int i = 0; i <= steps; i++) {
+                    double ang = i * Math.PI * 2.0 / steps;
+                    double cos = Math.cos(ang);
+                    double sin = Math.sin(ang);
+                    // Superellipse interpolation: n=4.5 (rounded square) -> n=2.0 (circle) + 8-lobe scallop
+                    double n = 4.5 - 2.5 * pc;
+                    double rSq = baseR / Math.pow(Math.pow(Math.abs(cos), n) + Math.pow(Math.abs(sin), n), 1.0 / n);
+                    float r = (float) (rSq + Math.sin(ang * 8.0 + pc * 0.4) * amp);
+                    float px = cx + (float) cos * r;
+                    float py = cy + (float) sin * r;
+                    if (i == 0) path.moveTo(px, py);
+                    else path.lineTo(px, py);
+                }
+                path.close();
+
+                c.save();
+                float sc = 1.0f + (float) Math.sin(pc * Math.PI) * 0.08f;
+                c.scale(sc, sc, cx, cy);
+                fillPaint.setColor(blendArgb(Color.TRANSPARENT, accent, pc));
+                c.drawPath(path, fillPaint);
+                if (pc < 0.99f) {
+                    strokePaint.setColor(blendArgb(muted, accent, pc));
+                    c.drawPath(path, strokePaint);
+                }
+
+                // Animated checkmark drawn progressively when p > 0.25
+                if (pc > 0.22f) {
+                    float cp = Math.min(1f, (pc - 0.22f) / 0.78f);
+                    checkPaint.setColor(Color.argb(Math.round(cp * 255f), Color.red(onAccent), Color.green(onAccent), Color.blue(onAccent)));
+                    float x1 = cx - baseR * 0.42f, y1 = cy + baseR * 0.02f;
+                    float x2 = cx - baseR * 0.12f, y2 = cy + baseR * 0.34f;
+                    float x3 = cx + baseR * 0.44f, y3 = cy - baseR * 0.30f;
+                    path.reset();
+                    path.moveTo(x1, y1);
+                    if (cp < 0.45f) {
+                        float t = cp / 0.45f;
+                        path.lineTo(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
+                    } else {
+                        float t = (cp - 0.45f) / 0.55f;
+                        path.lineTo(x2, y2);
+                        path.lineTo(x2 + (x3 - x2) * t, y2 + (y3 - y2) * t);
+                    }
+                    c.drawPath(path, checkPaint);
+                }
+                c.restore();
+            }
+
+            @Override
+            public boolean performClick() {
+                state[0] = !state[0];
+                try {
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                } catch (Throwable ignored) {
+                }
+                setCheckedAnimated(state[0]);
+                if (onToggle != null) {
+                    onToggle.onReceiveValue(state[0]);
+                }
+                return super.performClick();
+            }
+        };
+        cb.setTag(state);
+        cb.setClickable(true);
+        cb.setFocusable(true);
+        cb.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        return cb;
+    }
+
+    /**
+     * Optical M3 Expressive split button:
+     * - Left pill executes primary action
+     * - Right chevron button toggles expandable options & morphs into a circle when open!
+     */
+    public static LinearLayout createSplitButton(
+            Context ctx,
+            String primaryLabel,
+            final ValueCallback<Boolean> onPrimary,
+            final ValueCallback<Boolean> onToggleExpand
+    ) {
+        final boolean dark = YiwayDexBridge.isDarkTheme();
+        final int accent = resolveAccentColor();
+        final int onAccent = resolveContrastOnColor(accent);
+        final boolean[] expanded = new boolean[]{false};
+
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        final int h = YiwayDexBridge.dp(48f);
+        final float outerR = YiwayDexBridge.dpf(24f);
+        final float innerR = YiwayDexBridge.dpf(6f);
+
+        final TextView primaryBtn = new TextView(ctx);
+        primaryBtn.setText(primaryLabel);
+        primaryBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f);
+        primaryBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        primaryBtn.setTextColor(onAccent);
+        primaryBtn.setGravity(Gravity.CENTER);
+        primaryBtn.setSingleLine(true);
+        final GradientDrawable pBg = new GradientDrawable();
+        pBg.setColor(accent);
+        pBg.setCornerRadii(new float[]{outerR, outerR, innerR, innerR, innerR, innerR, outerR, outerR});
+        primaryBtn.setBackground(pBg);
+        primaryBtn.setClickable(true);
+        applyPressScale(primaryBtn);
+        primaryBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
+                if (onPrimary != null) onPrimary.onReceiveValue(true);
+            }
+        });
+        LinearLayout.LayoutParams lpP = new LinearLayout.LayoutParams(0, h, 1f);
+        lpP.rightMargin = YiwayDexBridge.dp(2.5f);
+        row.addView(primaryBtn, lpP);
+
+        final TextView chevBtn = new TextView(ctx);
+        chevBtn.setText("⌄");
+        chevBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22f);
+        chevBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        chevBtn.setTextColor(onAccent);
+        chevBtn.setGravity(Gravity.CENTER);
+        chevBtn.setIncludeFontPadding(false);
+        final GradientDrawable cBg = new GradientDrawable();
+        cBg.setColor(accent);
+        cBg.setCornerRadii(new float[]{innerR, innerR, outerR, outerR, outerR, outerR, innerR, innerR});
+        chevBtn.setBackground(cBg);
+        chevBtn.setClickable(true);
+        applyPressScale(chevBtn);
+        chevBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                expanded[0] = !expanded[0];
+                try { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
+                final float start = expanded[0] ? 0f : 1f;
+                final float end = expanded[0] ? 1f : 0f;
+                ValueAnimator a = ValueAnimator.ofFloat(start, end);
+                a.setDuration(240L);
+                a.setInterpolator(new OvershootInterpolator(1.05f));
+                a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                    @Override
+                    public void onAnimationUpdate(ValueAnimator anim) {
+                        float t = Math.max(0f, Math.min(1f, (Float) anim.getAnimatedValue()));
+                        float rL = innerR + (outerR - innerR) * t;
+                        cBg.setCornerRadii(new float[]{rL, rL, outerR, outerR, outerR, outerR, rL, rL});
+                        chevBtn.setRotation(t * 180f);
+                    }
+                });
+                a.start();
+                if (onToggleExpand != null) onToggleExpand.onReceiveValue(expanded[0]);
+            }
+        });
+        row.addView(chevBtn, new LinearLayout.LayoutParams(YiwayDexBridge.dp(50f), h));
+        return row;
+    }
+
+    /**
+     * Smooth gradient transition divider between a rounded header/footer and scrolling content.
+     */
+    public static View createGradientFade(Context ctx, int solidColor, float heightDp, boolean topToBottom) {
+        View v = new View(ctx);
+        int transparent = Color.argb(0, Color.red(solidColor), Color.green(solidColor), Color.blue(solidColor));
+        GradientDrawable gd = new GradientDrawable(
+                topToBottom ? GradientDrawable.Orientation.TOP_BOTTOM : GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{solidColor, transparent}
+        );
+        v.setBackground(gd);
+        v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, YiwayDexBridge.dp(heightDp)));
+        return v;
+    }
+
     private static void applyNavVisuals(GroupState st, int surface, int accent, int textPrimary) {
         int onAccent = resolveContrastOnColor(accent);
         float baseR = YiwayDexBridge.dpf(14f);
