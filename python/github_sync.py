@@ -22,7 +22,7 @@ from .config import (
     is_newer_version,
 )
 
-UA = "ylwayTweaks/0.1"
+UA = "ylwayTweaks/0.4"
 
 
 def _raw_base(owner: str, repo: str, branch: str) -> str:

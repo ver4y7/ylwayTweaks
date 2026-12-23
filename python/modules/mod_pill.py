@@ -26,7 +26,16 @@ _loaded = [False]
 
 
 def _pct_to_offsets(ctx):
-    """Converts 0..100% sliders into concrete dp offsets for PillStack Main."""
+    """Converts active positioning mode (0 = %, 1 = exact dp) into dp offsets for PillStack Main."""
+    mode = ctx.config.get_int("pill_pos_mode", 0)
+    if mode == 1:
+        fine_x = ctx.config.get_int("pill_offset_dp", 0)
+        fine_y = ctx.config.get_int("pill_offset_top_dp", 0)
+        off_x = int(fine_x)
+        off_r = max(0, -int(fine_x))
+        off_y = int(fine_y)
+        return off_x, off_r, off_y
+
     app = ApplicationLoader.applicationContext
     w_dp, h_dp = 392.0, 820.0
     try:
@@ -38,16 +47,14 @@ def _pct_to_offsets(ctx):
         pass
     x_pct = max(0, min(100, ctx.config.get_int("pill_pos_x_pct", 50)))
     y_pct = max(0, min(100, ctx.config.get_int("pill_pos_y_pct", 8)))
-    fine_x = ctx.config.get_int("pill_offset_dp", 0)
-    fine_y = ctx.config.get_int("pill_offset_top_dp", 0)
 
     # Map X% (0..100) across safe header width (left edge to right edge)
     usable_w = max(80.0, w_dp - 120.0)
-    off_x = int(round((x_pct / 100.0) * usable_w)) + int(fine_x)
-    off_r = int(round(((100 - x_pct) / 100.0) * usable_w)) - int(fine_x)
-    # Map Y% (0..100) across header/screen range (-12..max)
+    off_x = int(round((x_pct / 100.0) * usable_w))
+    off_r = int(round(((100 - x_pct) / 100.0) * usable_w))
+    # Map Y% (0..100) across header/screen range
     usable_h = max(60.0, h_dp * 0.25)
-    off_y = int(round((y_pct / 100.0) * usable_h)) + int(fine_y)
+    off_y = int(round((y_pct / 100.0) * usable_h))
     return off_x, max(0, off_r), off_y
 
 
@@ -180,18 +187,76 @@ def build_settings(ctx, sheet):
         default=False, on_change=_s,
     )
 
-    def _add_pct_slider(key: str, label: str, default_val: int):
-        from android.widget import SeekBar, LinearLayout as _LL, TextView as _TV
+    def _build_position_block(c, pos, total):
+        from android.text import InputType, TextWatcher
         from android.util import TypedValue as _TVU
+        from android.view import View
+        from android.widget import EditText, LinearLayout as _LL, TextView as _TV
         from java import dynamic_proxy
-        from ylway_pkg.ui_m3 import apply_card_shape, text_primary, text_secondary, _dp, MATCH_PARENT, WRAP_CONTENT
+        from java.util.function import IntConsumer
+        from org.telegram.ui.Components import SeekBarView
+        from ylway_pkg.ui_m3 import (
+            MATCH_PARENT,
+            WRAP_CONTENT,
+            _dp,
+            _keep_pinned,
+            apply_card_shape,
+            text_primary,
+            text_secondary,
+        )
 
-        def _build(c, pos, total):
+        wrap = _LL(c)
+        wrap.setOrientation(_LL.VERTICAL)
+        wrap.setPadding(_dp(14), _dp(12), _dp(14), _dp(12))
+        apply_card_shape(ctx.plugin, wrap, pos, total, ripple=False)
+
+        mode_val = [max(0, min(1, ctx.config.get_int("pill_pos_mode", 0)))]
+
+        pct_box = _LL(c)
+        pct_box.setOrientation(_LL.VERTICAL)
+        dp_box = _LL(c)
+        dp_box.setOrientation(_LL.VERTICAL)
+
+        def _sync_visibility():
+            pct_box.setVisibility(View.VISIBLE if mode_val[0] == 0 else View.GONE)
+            dp_box.setVisibility(View.VISIBLE if mode_val[0] == 1 else View.GONE)
+
+        m3 = ctx.plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+        labels = ["По экрану (%)", "Точное (dp)"] if ru else ["Screen (%)", "Exact (dp)"]
+
+        def _on_mode(idx):
+            iv = 1 if int(idx) == 1 else 0
+            mode_val[0] = iv
+            ctx.config.set("pill_pos_mode", iv)
+            _sync_visibility()
+            _sync_prefs(ctx, flush=True, full=True)
+
+        if m3 is not None:
+            class _ModeCb(dynamic_proxy(IntConsumer)):
+                def accept(self, idx):
+                    _on_mode(idx)
+
+            sel = m3.createConnectedSelector(
+                c,
+                "Режим позиционирования" if ru else "Positioning mode",
+                None,
+                labels,
+                int(mode_val[0]),
+                False,
+                _keep_pinned(_ModeCb()),
+            )
+            wrap.addView(sel, _LL.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        else:
+            lbl_m = _TV(c)
+            lbl_m.setText("Режим: " + labels[mode_val[0]])
+            lbl_m.setTextColor(text_primary())
+            wrap.addView(lbl_m)
+
+        def _make_native_seek(key: str, label: str, default_val: int):
             cur = max(0, min(100, ctx.config.get_int(key, default_val)))
-            box = _LL(c)
-            box.setOrientation(_LL.VERTICAL)
-            box.setPadding(_dp(16), _dp(12), _dp(16), _dp(12))
-            apply_card_shape(ctx.plugin, box, pos, total, ripple=False)
+            row = _LL(c)
+            row.setOrientation(_LL.VERTICAL)
+            row.setPadding(_dp(2), _dp(10), _dp(2), _dp(2))
 
             hdr = _LL(c)
             hdr.setOrientation(_LL.HORIZONTAL)
@@ -205,38 +270,82 @@ def build_settings(ctx, sheet):
             val_tv.setTextColor(text_secondary())
             hdr.addView(lbl, _LL.LayoutParams(0, WRAP_CONTENT, 1.0))
             hdr.addView(val_tv)
-            box.addView(hdr)
+            row.addView(hdr)
 
-            sb = SeekBar(c)
-            sb.setMax(100)
-            sb.setProgress(cur)
+            sb = SeekBarView(c)
+            sb.setReportChanges(True)
+            sb.setProgress(float(cur) / 100.0)
 
-            class _L(dynamic_proxy(SeekBar.OnSeekBarChangeListener)):
-                def onProgressChanged(self, _sbar, prog, from_user):
-                    p = int(prog)
+            class _Del(dynamic_proxy(SeekBarView.SeekBarViewDelegate)):
+                def onSeekBarDrag(self, stop, progress):
+                    p = max(0, min(100, int(round(float(progress) * 100.0))))
                     val_tv.setText(f"{p}%")
-                    if from_user:
-                        ctx.config.set(key, p)
-                        _sync_prefs(ctx, flush=True, full=False)
+                    ctx.config.set(key, p)
+                    _sync_prefs(ctx, flush=True, full=bool(stop))
 
-                def onStartTrackingTouch(self, _sbar):
+                def onSeekBarPressed(self, pressed):
                     pass
 
-                def onStopTrackingTouch(self, _sbar):
-                    _sync_prefs(ctx, flush=True, full=True)
+            sb.setDelegate(_keep_pinned(_Del()))
+            lp_sb = _LL.LayoutParams(MATCH_PARENT, _dp(38))
+            lp_sb.topMargin = _dp(2)
+            row.addView(sb, lp_sb)
+            return row
 
-            sb.setOnSeekBarChangeListener(_L())
-            lp = _LL.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-            lp.topMargin = _dp(6)
-            box.addView(sb, lp)
-            return box
+        pct_box.addView(_make_native_seek("pill_pos_x_pct", "Позиция X (горизонталь)" if ru else "Position X (horizontal)", 50))
+        pct_box.addView(_make_native_seek("pill_pos_y_pct", "Позиция Y (вертикаль)" if ru else "Position Y (vertical)", 8))
 
-        sheet._ensure_group()["items"].append(_build)
+        def _make_dp_field(key: str, label: str):
+            row = _LL(c)
+            row.setOrientation(_LL.VERTICAL)
+            row.setPadding(_dp(2), _dp(10), _dp(2), _dp(2))
+            lbl = _TV(c)
+            lbl.setText(label)
+            lbl.setTextSize(_TVU.COMPLEX_UNIT_DIP, 13.5)
+            lbl.setTextColor(text_secondary())
+            row.addView(lbl)
 
-    _add_pct_slider("pill_pos_x_pct", "Позиция X (горизонталь)" if ru else "Position X (horizontal)", 50)
-    _add_pct_slider("pill_pos_y_pct", "Позиция Y (вертикаль)" if ru else "Position Y (vertical)", 8)
-    sheet.add_input("pill_offset_dp", "Точное смещение X (dp)" if ru else "Fine X offset (dp)", default="0", numeric=True, on_change=_s)
-    sheet.add_input("pill_offset_top_dp", "Точное смещение Y (dp)" if ru else "Fine Y offset (dp)", default="0", numeric=True, on_change=_s)
+            et = EditText(c)
+            et.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED)
+            et.setSingleLine(True)
+            et.setText(str(ctx.config.get_int(key, 0)))
+            et.setTextColor(text_primary())
+            et.setTextSize(_TVU.COMPLEX_UNIT_DIP, 15.0)
+
+            class _TW(dynamic_proxy(TextWatcher)):
+                def beforeTextChanged(self, s, st, cnt, af):
+                    pass
+
+                def onTextChanged(self, s, st, bf, cnt):
+                    pass
+
+                def afterTextChanged(self, s):
+                    raw = str(s.toString() if s is not None else "").strip()
+                    if raw in ("", "-"):
+                        return
+                    try:
+                        val = int(raw)
+                        ctx.config.set(key, val)
+                        if mode_val[0] == 1:
+                            _sync_prefs(ctx, flush=True, full=True)
+                    except Exception:
+                        pass
+
+            et.addTextChangedListener(_keep_pinned(_TW()))
+            row.addView(et, _LL.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            return row
+
+        dp_box.addView(_make_dp_field("pill_offset_dp", "Точное смещение X (dp)" if ru else "Exact X offset (dp)"))
+        dp_box.addView(_make_dp_field("pill_offset_top_dp", "Точное смещение Y (dp)" if ru else "Exact Y offset (dp)"))
+
+        lp_sub = _LL.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        lp_sub.topMargin = _dp(4)
+        wrap.addView(pct_box, lp_sub)
+        wrap.addView(dp_box, lp_sub)
+        _sync_visibility()
+        return wrap
+
+    sheet._ensure_group()["items"].append(_build_position_block)
     sheet.new_group()
     sheet.add_action(
         "Применить положение сейчас" if ru else "Reapply position now",

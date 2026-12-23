@@ -6,9 +6,6 @@ import android.content.ClipData;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.content.pm.ShortcutInfo;
-import android.content.pm.ShortcutManager;
-import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.StrictMode;
@@ -27,7 +24,6 @@ import java.lang.reflect.Method;
  * - Bulletproof confirm & list dialogs (uses Telegram's themed AlertDialog.Builder when available)
  * - System file picker (ACTION_OPEN_DOCUMENT) with callback routing via LaunchActivity.onActivityResult hook
  * - Android share sheet (ACTION_SEND) via FileProvider (fallback safe copy to Downloads/external files)
- * - Home screen shortcut pinning (ShortcutManager)
  */
 public final class YiwayNativeTweaks {
     private static final String TAG = "YiwayNativeTweaks";
@@ -338,37 +334,6 @@ public final class YiwayNativeTweaks {
             return out.toString("UTF-8");
         } catch (Throwable ignored) {
             return "";
-        }
-    }
-
-    /**
-     * Native home screen shortcut pinning (Android 8-16).
-     */
-    public static boolean pinPluginShortcut(Context ctx, String pluginId, String label) {
-        if (ctx == null || pluginId == null || pluginId.isEmpty()) return false;
-        if (Build.VERSION.SDK_INT < 26) return false;
-        try {
-            ShortcutManager sm = (ShortcutManager) ctx.getSystemService(Context.SHORTCUT_SERVICE);
-            if (sm == null || !sm.isRequestPinShortcutSupported()) {
-                return false;
-            }
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("tg://exteragram/plugins?id=" + pluginId));
-            intent.setPackage(ctx.getPackageName());
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            int iconRes = ctx.getApplicationInfo().icon;
-            Icon icon = Icon.createWithResource(ctx, iconRes);
-            String shortLbl = (label != null && !label.isEmpty()) ? label : pluginId;
-            if (shortLbl.length() > 24) shortLbl = shortLbl.substring(0, 24);
-            ShortcutInfo info = new ShortcutInfo.Builder(ctx, "ylway_sc_" + pluginId)
-                    .setShortLabel(shortLbl)
-                    .setLongLabel(label != null && !label.isEmpty() ? label : pluginId)
-                    .setIcon(icon)
-                    .setIntent(intent)
-                    .build();
-            return sm.requestPinShortcut(info, null);
-        } catch (Throwable t) {
-            Log.e(TAG, "pinPluginShortcut err: " + t.getMessage());
-            return false;
         }
     }
 }

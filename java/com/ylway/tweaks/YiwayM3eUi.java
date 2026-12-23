@@ -33,8 +33,22 @@ import java.util.List;
 public final class YiwayM3eUi {
 
     private static final int TAG_GROUP_STATE = 0x59570001;
+    private static volatile float sAnimScale = 1.0f;
 
     private YiwayM3eUi() {}
+
+    public static void setAnimationScale(float scale) {
+        sAnimScale = Math.max(0.0f, Math.min(2.0f, scale));
+    }
+
+    public static float getAnimationScale() {
+        return sAnimScale;
+    }
+
+    public static long scaleDur(long baseMs) {
+        if (sAnimScale <= 0.01f) return 0L;
+        return Math.max(1L, Math.round(baseMs * sAnimScale));
+    }
 
     public static int resolveCardSurfaceColor(boolean dark) {
         return YiwayDexBridge.resolveThemeColor(
@@ -108,9 +122,9 @@ public final class YiwayM3eUi {
             public boolean onTouch(View v, MotionEvent event) {
                 int action = event.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
-                    v.animate().scaleX(0.975f).scaleY(0.975f).setDuration(80).start();
+                    v.animate().scaleX(0.975f).scaleY(0.975f).setDuration(scaleDur(80L)).start();
                 } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                    v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(130).start();
+                    v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(scaleDur(130L)).start();
                 }
                 return false;
             }
@@ -175,7 +189,7 @@ public final class YiwayM3eUi {
                 final float from = state[0] ? 0f : 1f;
                 final float to = state[0] ? 1f : 0f;
                 ValueAnimator anim = ValueAnimator.ofFloat(from, to);
-                anim.setDuration(200L);
+                anim.setDuration(scaleDur(200L));
                 anim.setInterpolator(new OvershootInterpolator(1.05f));
                 anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                     @Override
@@ -210,11 +224,9 @@ public final class YiwayM3eUi {
         int thumbOffColor = dark ? 0xFFB0BEC5 : 0xFF707579;
         int thumbOnColor = resolveContrastOnColor(accent);
         thumbBg.setColor(blendArgb(thumbOffColor, thumbOnColor, p));
-        int curSize = Math.round(sizeOff + (sizeOn - sizeOff) * p);
-        ViewGroup.LayoutParams lp = thumb.getLayoutParams();
-        lp.width = curSize;
-        lp.height = curSize;
-        thumb.setLayoutParams(lp);
+        float scale = (sizeOff + (sizeOn - sizeOff) * p) / (float) Math.max(1, sizeOn);
+        thumb.setScaleX(scale);
+        thumb.setScaleY(scale);
         float maxX = w - pad - sizeOn;
         float minX = pad + 2f;
         thumb.setTranslationX(minX + (maxX - minX) * p);
@@ -339,7 +351,7 @@ public final class YiwayM3eUi {
                     st.selectedIndex = idx;
                     if (st.animator != null) st.animator.cancel();
                     st.animator = ValueAnimator.ofFloat(0f, 1f);
-                    st.animator.setDuration(220L);
+                    st.animator.setDuration(scaleDur(220L));
                     st.animator.setInterpolator(new OvershootInterpolator(0.9f));
                     st.animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                         @Override
@@ -408,89 +420,6 @@ public final class YiwayM3eUi {
             }
         });
         view.setClipToOutline(true);
-    }
-
-    /**
-     * MD3 3-button segmented tab bar with NO outer card background.
-     * Each button has its own pill surface; selected tab is solid accent with contrast text.
-     */
-    public static LinearLayout createNavTabBar(
-            Context ctx,
-            String[] labels,
-            int initialIdx,
-            final ValueCallback<Integer> onSelect
-    ) {
-        final int n = labels != null ? labels.length : 0;
-        final boolean dark = YiwayDexBridge.isDarkTheme();
-        final int accent = resolveAccentColor();
-        final int textPrimary = resolveTextPrimary(dark);
-        final int surface = resolveCardSurfaceColor(dark);
-
-        final LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setBackgroundColor(Color.TRANSPARENT);
-
-        final GroupState st = new GroupState(n, initialIdx, true);
-        row.setTag(TAG_GROUP_STATE, st);
-
-        for (int i = 0; i < n; i++) {
-            final int idx = i;
-            GradientDrawable bg = new GradientDrawable();
-            st.backgrounds.add(bg);
-
-            TextView btn = new TextView(ctx);
-            btn.setText(labels[i]);
-            btn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f);
-            btn.setTypeface(Typeface.DEFAULT_BOLD);
-            btn.setGravity(Gravity.CENTER);
-            btn.setSingleLine(true);
-            btn.setEllipsize(TextUtils.TruncateAt.END);
-            btn.setPadding(YiwayDexBridge.dp(8f), YiwayDexBridge.dp(11f), YiwayDexBridge.dp(8f), YiwayDexBridge.dp(11f));
-            btn.setBackground(bg);
-            btn.setClickable(true);
-            btn.setFocusable(true);
-            applyPressScale(btn);
-            st.itemViews.add(btn);
-            st.titleViews.add(btn);
-
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, YiwayDexBridge.dp(44f), 1f);
-            if (i > 0) lp.leftMargin = YiwayDexBridge.dp(6f);
-
-            btn.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (st.selectedIndex == idx) return;
-                    try {
-                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    } catch (Throwable ignored) {
-                    }
-                    final float[] start = st.progress.clone();
-                    st.selectedIndex = idx;
-                    if (st.animator != null) st.animator.cancel();
-                    st.animator = ValueAnimator.ofFloat(0f, 1f);
-                    st.animator.setDuration(210L);
-                    st.animator.setInterpolator(new OvershootInterpolator(0.85f));
-                    st.animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                        @Override
-                        public void onAnimationUpdate(ValueAnimator a) {
-                            float t = (Float) a.getAnimatedValue();
-                            for (int j = 0; j < st.progress.length; j++) {
-                                float target = (j == idx) ? 1f : 0f;
-                                st.progress[j] = Math.max(0f, Math.min(1f, start[j] + (target - start[j]) * t));
-                            }
-                            applyNavVisuals(st, surface, accent, textPrimary);
-                        }
-                    });
-                    st.animator.start();
-                    if (onSelect != null) {
-                        onSelect.onReceiveValue(idx);
-                    }
-                }
-            });
-            row.addView(btn, lp);
-        }
-        applyNavVisuals(st, surface, accent, textPrimary);
-        return row;
     }
 
     /**
@@ -601,11 +530,11 @@ public final class YiwayM3eUi {
                     if (curDy >= thresholdPx && onDismiss != null) {
                         sheetRoot.animate()
                                 .translationY(Math.max(sheetRoot.getHeight(), YiwayDexBridge.dpf(360f)))
-                                .setDuration(180L)
+                                .setDuration(scaleDur(180L))
                                 .withEndAction(onDismiss)
                                 .start();
                     } else {
-                        sheetRoot.animate().translationY(0f).setDuration(180L).start();
+                        sheetRoot.animate().translationY(0f).setDuration(scaleDur(180L)).start();
                     }
                     return true;
                 }
@@ -646,7 +575,7 @@ public final class YiwayM3eUi {
                 final float from = p;
                 final float to = target ? 1f : 0f;
                 anim = ValueAnimator.ofFloat(from, to);
-                anim.setDuration(260L);
+                anim.setDuration(scaleDur(260L));
                 anim.setInterpolator(new OvershootInterpolator(1.25f));
                 anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                     @Override
@@ -812,7 +741,7 @@ public final class YiwayM3eUi {
                 final float start = expanded[0] ? 0f : 1f;
                 final float end = expanded[0] ? 1f : 0f;
                 ValueAnimator a = ValueAnimator.ofFloat(start, end);
-                a.setDuration(240L);
+                a.setDuration(scaleDur(240L));
                 a.setInterpolator(new OvershootInterpolator(1.05f));
                 a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                     @Override
@@ -843,94 +772,6 @@ public final class YiwayM3eUi {
         );
         v.setBackground(gd);
         v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, YiwayDexBridge.dp(heightDp)));
-        return v;
-    }
-
-    /**
-     * M3 Expressive wavy circular progress indicator (like Material 3 Expressive loading ring).
-     */
-    public static View createM3WavyProgress(Context ctx, final int accentColor) {
-        final View v = new View(ctx) {
-            private float phase = 0f;
-            private float progress = 1f;
-            private ValueAnimator spinAnim;
-            private final android.graphics.Paint trackP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-            private final android.graphics.Paint arcP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-            private final android.graphics.Path wavePath = new android.graphics.Path();
-
-            {
-                trackP.setStyle(android.graphics.Paint.Style.STROKE);
-                trackP.setStrokeWidth(YiwayDexBridge.dpf(3.2f));
-                trackP.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-                arcP.setStyle(android.graphics.Paint.Style.STROKE);
-                arcP.setStrokeWidth(YiwayDexBridge.dpf(3.6f));
-                arcP.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            }
-
-            @Override
-            protected void onAttachedToWindow() {
-                super.onAttachedToWindow();
-                if (spinAnim == null) {
-                    spinAnim = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2.0));
-                    spinAnim.setDuration(1400L);
-                    spinAnim.setRepeatCount(ValueAnimator.INFINITE);
-                    spinAnim.setInterpolator(new android.view.animation.LinearInterpolator());
-                    spinAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                        @Override
-                        public void onAnimationUpdate(ValueAnimator a) {
-                            phase = (Float) a.getAnimatedValue();
-                            invalidate();
-                        }
-                    });
-                    spinAnim.start();
-                }
-            }
-
-            @Override
-            protected void onDetachedFromWindow() {
-                if (spinAnim != null) {
-                    spinAnim.cancel();
-                    spinAnim = null;
-                }
-                super.onDetachedFromWindow();
-            }
-
-            @Override
-            protected void onDraw(android.graphics.Canvas c) {
-                super.onDraw(c);
-                float cx = getWidth() / 2f;
-                float cy = getHeight() / 2f;
-                float r = Math.min(cx, cy) - YiwayDexBridge.dpf(4.5f);
-                if (r <= 2f) return;
-
-                int bgTrack = Color.argb(65, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor));
-                trackP.setColor(bgTrack);
-                arcP.setColor(accentColor);
-
-                // Subtle static background arc
-                android.graphics.RectF oval = new android.graphics.RectF(cx - r, cy - r, cx + r, cy + r);
-                c.drawArc(oval, -90f, 360f, false, trackP);
-
-                // Wavy M3 Expressive rotating arc (240° sweep)
-                wavePath.reset();
-                int steps = 48;
-                float startAng = (float) Math.toDegrees(phase) - 90f;
-                float sweepDeg = 235f * Math.max(0.15f, Math.min(1f, progress));
-                float amp = YiwayDexBridge.dpf(1.85f);
-                for (int i = 0; i <= steps; i++) {
-                    double deg = startAng + (sweepDeg * i / (float) steps);
-                    double rad = Math.toRadians(deg);
-                    float wr = r + (float) Math.sin(rad * 10.0 - phase * 2.0) * amp;
-                    float px = cx + (float) Math.cos(rad) * wr;
-                    float py = cy + (float) Math.sin(rad) * wr;
-                    if (i == 0) wavePath.moveTo(px, py);
-                    else wavePath.lineTo(px, py);
-                }
-                c.drawPath(wavePath, arcP);
-            }
-        };
-        int sz = YiwayDexBridge.dp(34f);
-        v.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
         return v;
     }
 
@@ -981,11 +822,11 @@ public final class YiwayM3eUi {
             tv.setTranslationY(YiwayDexBridge.dpf(18f));
             decor.addView(tv, lp);
             tv.bringToFront();
-            tv.animate().alpha(1f).translationY(0f).setDuration(180L).start();
+            tv.animate().alpha(1f).translationY(0f).setDuration(scaleDur(180L)).start();
             tv.postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    tv.animate().alpha(0f).translationY(YiwayDexBridge.dpf(12f)).setDuration(180L).withEndAction(new Runnable() {
+                    tv.animate().alpha(0f).translationY(YiwayDexBridge.dpf(12f)).setDuration(scaleDur(180L)).withEndAction(new Runnable() {
                         @Override
                         public void run() {
                             try { decor.removeView(tv); } catch (Throwable ignored) {}
@@ -1013,13 +854,31 @@ public final class YiwayM3eUi {
         });
     }
 
+    private static void applySheetTopRadius(View sheetContainer, float radiusDp) {
+        if (sheetContainer == null) return;
+        float r = YiwayDexBridge.dpf(radiusDp);
+        android.graphics.drawable.Drawable bg = sheetContainer.getBackground();
+        if (bg instanceof GradientDrawable) {
+            ((GradientDrawable) bg).setCornerRadii(new float[]{r, r, r, r, 0f, 0f, 0f, 0f});
+        }
+        applyTopRoundedClip(sheetContainer, radiusDp);
+    }
+
     /**
-     * Smooth hardware-accelerated dynamic-height sheet controller:
-     * - Default: wrap_content capped at 70% screen height (peekHeightPx)
-     * - Swipe header UP: expands to 100% fullscreen, hides handleZone & adds statusBarTopPx padding to header
-     * - Swipe header DOWN from 100%: returns to peekHeightPx (restores handleZone & removes statusBar padding)
-     * - Fast/strong swipe DOWN: dismisses immediately!
-     * ZERO setLayoutParams() calls during ACTION_MOVE (pure hardware translationY)!
+     * True 3-state hardware-accelerated BottomSheet drag controller:
+     * - PEEK: min(contentHeight, 70% screen) with 28dp top corners & visible handleZone
+     * - EXPANDED: 100% screen height, handleZone GONE, header padded under status bar, top corners flattened to 0dp
+     * - DISMISSED: closed
+     *
+     * Separate thresholds per state:
+     * - From PEEK:
+     *   - up (dy < -42dp || (velY < -750dp/s && dy < -20dp)) -> EXPANDED
+     *   - down (dy > 75dp || (velY > 750dp/s && dy > 24dp)) -> DISMISSED
+     * - From EXPANDED:
+     *   - strong/fast down ((velY > 1800dp/s && dy > 120dp) || dy > 55% screenH) -> DISMISSED immediately
+     *   - normal down (dy > 48dp) -> PEEK
+     *
+     * Unified listener attached to both dragTarget and handleZone (zero conflicts, zero requestLayout during drag).
      */
     public static void attachTwoStageSheetDrag(
             final View dragTarget,
@@ -1034,14 +893,17 @@ public final class YiwayM3eUi {
         if (dragTarget == null || sheetContainer == null) return;
         final boolean[] isFull = new boolean[]{false};
         final android.view.animation.DecelerateInterpolator decel = new android.view.animation.DecelerateInterpolator(2.0f);
-        dragTarget.setClickable(true);
-        dragTarget.setOnTouchListener(new View.OnTouchListener() {
+        final int screenH = Math.max(fullHeightPx, dragTarget.getResources().getDisplayMetrics().heightPixels);
+
+        final View.OnTouchListener unifiedTouch = new View.OnTouchListener() {
             private float downRawY = 0f;
-            private long downTime = 0L;
+            private android.view.VelocityTracker vt;
             private boolean dragging = false;
 
             private void applyFullscreenState(boolean full) {
                 isFull[0] = full;
+                sheetContainer.animate().cancel();
+                sheetContainer.setTranslationY(0f);
                 ViewGroup.LayoutParams lp = sheetContainer.getLayoutParams();
                 if (lp != null) {
                     lp.height = full ? fullHeightPx : peekHeightPx;
@@ -1061,7 +923,8 @@ public final class YiwayM3eUi {
                         dragTarget.getPaddingRight(),
                         dragTarget.getPaddingBottom()
                 );
-                sheetContainer.setTranslationY(0f);
+                // Flatten top corners cleanly in EXPANDED (0dp) and restore in PEEK (28dp)
+                applySheetTopRadius(sheetContainer, full ? 0f : 28f);
             }
 
             @Override
@@ -1069,46 +932,93 @@ public final class YiwayM3eUi {
                 int action = ev.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
                     downRawY = ev.getRawY();
-                    downTime = ev.getEventTime();
                     dragging = true;
+                    if (vt != null) vt.recycle();
+                    vt = android.view.VelocityTracker.obtain();
+                    MotionEvent rawEv = MotionEvent.obtain(ev);
+                    rawEv.setLocation(ev.getRawX(), ev.getRawY());
+                    vt.addMovement(rawEv);
+                    rawEv.recycle();
                     sheetContainer.animate().cancel();
                     if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
                     return true;
                 } else if (action == MotionEvent.ACTION_MOVE && dragging) {
+                    if (vt != null) {
+                        MotionEvent rawEv = MotionEvent.obtain(ev);
+                        rawEv.setLocation(ev.getRawX(), ev.getRawY());
+                        vt.addMovement(rawEv);
+                        rawEv.recycle();
+                    }
                     float dy = ev.getRawY() - downRawY;
-                    // Pure hardware translationY during drag (ZERO requestLayout()!)
+                    // Strictly hardware translationY during ACTION_MOVE (ZERO requestLayout!)
                     if (dy < 0f && !isFull[0]) {
-                        sheetContainer.setTranslationY(Math.max(-YiwayDexBridge.dpf(140f), dy * 0.55f));
+                        sheetContainer.setTranslationY(Math.max(-YiwayDexBridge.dpf(180f), dy * 0.65f));
                     } else if (dy > 0f) {
                         sheetContainer.setTranslationY(dy);
+                    } else {
+                        sheetContainer.setTranslationY(0f);
                     }
                     return true;
                 } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && dragging) {
                     dragging = false;
                     float dy = ev.getRawY() - downRawY;
-                    long dt = Math.max(1L, ev.getEventTime() - downTime);
-                    float velY = (dy / dt) * 1000f; // px/sec
+                    float velY = 0f;
+                    if (vt != null) {
+                        vt.computeCurrentVelocity(1000);
+                        velY = vt.getYVelocity();
+                        vt.recycle();
+                        vt = null;
+                    }
+                    long dClose = scaleDur(190L);
+                    long dSnap = scaleDur(200L);
 
-                    boolean strongDown = (dy > YiwayDexBridge.dpf(145f)) || (velY > YiwayDexBridge.dpf(1150f) && dy > YiwayDexBridge.dpf(45f));
-                    if (strongDown) {
-                        sheetContainer.animate()
-                                .translationY(Math.max(sheetContainer.getHeight(), YiwayDexBridge.dpf(500f)))
-                                .setDuration(190L)
-                                .setInterpolator(decel)
-                                .withEndAction(onDismiss)
-                                .start();
-                    } else if (dy < -YiwayDexBridge.dpf(48f) && !isFull[0]) {
-                        applyFullscreenState(true);
-                    } else if (dy > YiwayDexBridge.dpf(48f) && isFull[0]) {
-                        applyFullscreenState(false);
+                    if (!isFull[0]) {
+                        // State: PEEK
+                        boolean goDismiss = (dy > YiwayDexBridge.dpf(75f))
+                                || (velY > YiwayDexBridge.dpf(750f) && dy > YiwayDexBridge.dpf(24f));
+                        boolean goExpand = (dy < -YiwayDexBridge.dpf(42f))
+                                || (velY < -YiwayDexBridge.dpf(750f) && dy < -YiwayDexBridge.dpf(20f));
+                        if (goDismiss) {
+                            sheetContainer.animate()
+                                    .translationY(Math.max(sheetContainer.getHeight(), YiwayDexBridge.dpf(500f)))
+                                    .setDuration(dClose)
+                                    .setInterpolator(decel)
+                                    .withEndAction(onDismiss)
+                                    .start();
+                        } else if (goExpand) {
+                            applyFullscreenState(true);
+                        } else {
+                            sheetContainer.animate().translationY(0f).setDuration(dSnap).setInterpolator(decel).start();
+                        }
                     } else {
-                        sheetContainer.animate().translationY(0f).setDuration(190L).setInterpolator(decel).start();
+                        // State: EXPANDED
+                        boolean directDismiss = (velY > YiwayDexBridge.dpf(1800f) && dy > YiwayDexBridge.dpf(120f))
+                                || (dy > screenH * 0.55f);
+                        if (directDismiss) {
+                            sheetContainer.animate()
+                                    .translationY(Math.max(screenH, YiwayDexBridge.dpf(700f)))
+                                    .setDuration(dClose)
+                                    .setInterpolator(decel)
+                                    .withEndAction(onDismiss)
+                                    .start();
+                        } else if (dy > YiwayDexBridge.dpf(48f)) {
+                            applyFullscreenState(false);
+                        } else {
+                            sheetContainer.animate().translationY(0f).setDuration(dSnap).setInterpolator(decel).start();
+                        }
                     }
                     return true;
                 }
                 return false;
             }
-        });
+        };
+
+        dragTarget.setClickable(true);
+        dragTarget.setOnTouchListener(unifiedTouch);
+        if (handleZone != null) {
+            handleZone.setClickable(true);
+            handleZone.setOnTouchListener(unifiedTouch);
+        }
     }
 
     // Legacy 5-arg overload kept for safety if any cached module calls it
@@ -1120,23 +1030,6 @@ public final class YiwayM3eUi {
             final Runnable onDismiss
     ) {
         attachTwoStageSheetDrag(dragTarget, sheetContainer, null, 0, dragTarget != null ? dragTarget.getPaddingTop() : 0, peekHeightPx, fullHeightPx, onDismiss);
-    }
-
-    private static void animateHeight(final View v, int from, int to) {
-        ValueAnimator a = ValueAnimator.ofInt(from, to);
-        a.setDuration(220L);
-        a.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
-        a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-            @Override
-            public void onAnimationUpdate(ValueAnimator anim) {
-                ViewGroup.LayoutParams lp = v.getLayoutParams();
-                if (lp != null) {
-                    lp.height = (Integer) anim.getAnimatedValue();
-                    v.setLayoutParams(lp);
-                }
-            }
-        });
-        a.start();
     }
 
     /**
@@ -1259,168 +1152,174 @@ public final class YiwayM3eUi {
         }
     }
 
-    private static final class BottomNavState {
-        final List<LinearLayout> items = new ArrayList<>();
-        final List<GradientDrawable> pills = new ArrayList<>();
-        final List<TextView> icons = new ArrayList<>();
-        final List<TextView> labels = new ArrayList<>();
-        final float[] progress;
-        int selected;
-        int accent;
-        int surface;
-        int textPrimary;
-        int textSecondary;
-        ValueAnimator animator;
-
-        BottomNavState(int n, int sel, int acc, int surf, int tp, int ts) {
-            progress = new float[n];
-            selected = sel;
-            accent = acc;
-            surface = surf;
-            textPrimary = tp;
-            textSecondary = ts;
-            if (sel >= 0 && sel < n) progress[sel] = 1f;
-        }
-    }
-
     /**
-     * M3 Expressive pinned bottom Navigation Bar with CONVEX 28dp TOP corners.
+     * Drawable for the bottom Action Dock with exact mirror top-corner geometry:
+     * - cornerMode = -1f -> concave 28dp cutouts on top-left & top-right (perfect lock-and-key seam for top drawer's convex 28dp bottom corners!)
+     * - cornerMode =  0f -> flat top edge
+     * - cornerMode = +1f -> convex 28dp rounded top corners (when Catalog sheet rises over the list!)
+     * Zero strokes, zero allocations in draw().
      */
-    public static View createBottomNavBar(
-            Context ctx,
-            String[] labels,
-            String[] glyphs,
-            int selectedIndex,
-            final ValueCallback<Integer> onSelect
+    public static final class MorphTopDockDrawable extends android.graphics.drawable.Drawable {
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path path = new android.graphics.Path();
+        private final android.graphics.RectF arcRect = new android.graphics.RectF();
+        private final float maxRadiusPx;
+        private float cornerMode = -1f; // -1=concave, +1=convex
+
+        public MorphTopDockDrawable(int color, float radiusDp) {
+            paint.setColor(color);
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+            maxRadiusPx = YiwayDexBridge.dpf(radiusDp);
+        }
+
+        public void setColor(int color) {
+            paint.setColor(color);
+            invalidateSelf();
+        }
+
+        public void setCornerMode(float mode) {
+            float clamped = Math.max(-1f, Math.min(1f, mode));
+            if (Math.abs(clamped - cornerMode) < 0.001f) return;
+            cornerMode = clamped;
+            invalidateSelf();
+        }
+
+        public float getCornerMode() {
+            return cornerMode;
+        }
+
+        @Override
+        public void draw(android.graphics.Canvas canvas) {
+            android.graphics.Rect b = getBounds();
+            float w = b.width();
+            float h = b.height();
+            if (w <= 0f || h <= 0f) return;
+            float r = Math.min(maxRadiusPx, Math.min(w * 0.45f, h * 0.8f));
+            path.reset();
+            if (cornerMode <= -0.001f) {
+                // Exact quarter-circle concave cutouts matching convex 28dp bottom corners (lock-and-key seam)
+                float rc = r * (-cornerMode);
+                path.moveTo(0f, 0f);
+                arcRect.set(0f, -rc, 2f * rc, rc);
+                path.arcTo(arcRect, 180f, -90f, false);
+                path.lineTo(w - rc, rc);
+                arcRect.set(w - 2f * rc, -rc, w, rc);
+                path.arcTo(arcRect, 90f, -90f, false);
+                path.lineTo(w, h);
+                path.lineTo(0f, h);
+                path.close();
+            } else if (cornerMode >= 0.001f) {
+                // Exact quarter-circle convex top rounded corners
+                float rc = r * cornerMode;
+                path.moveTo(0f, rc);
+                arcRect.set(0f, 0f, 2f * rc, 2f * rc);
+                path.arcTo(arcRect, 180f, 90f, false);
+                path.lineTo(w - rc, 0f);
+                arcRect.set(w - 2f * rc, 0f, w, 2f * rc);
+                path.arcTo(arcRect, 270f, 90f, false);
+                path.lineTo(w, h);
+                path.lineTo(0f, h);
+                path.close();
+            } else {
+                path.addRect(0f, 0f, w, h, android.graphics.Path.Direction.CW);
+            }
+            canvas.drawPath(path, paint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+            invalidateSelf();
+        }
+
+        @Override
+        public void setColorFilter(android.graphics.ColorFilter colorFilter) {
+            paint.setColorFilter(colorFilter);
+            invalidateSelf();
+        }
+
+        @Override
+        public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    public static MorphTopDockDrawable createMorphTopDockDrawable(int color, float radiusDp, float initialMode) {
+        MorphTopDockDrawable d = new MorphTopDockDrawable(color, radiusDp);
+        d.setCornerMode(initialMode);
+        return d;
+    }
+
+    public static void setMorphTopDockMode(android.graphics.drawable.Drawable d, float mode) {
+        if (d instanceof MorphTopDockDrawable) {
+            ((MorphTopDockDrawable) d).setCornerMode(mode);
+        }
+    }
+
+    public static View createDualDrawerHandleTouchTarget(
+            final View handle,
+            final ValueCallback<Float> onDeltaY,
+            final ValueCallback<Float> onReleaseVelY,
+            final Runnable onTap
     ) {
-        final int n = labels != null ? labels.length : 0;
-        final boolean dark = YiwayDexBridge.isDarkTheme();
-        final int surface = resolveCardSurfaceColor(dark);
-        final int accent = resolveAccentColor();
-        final int textPrimary = resolveTextPrimary(dark);
-        final int textSecondary = resolveTextSecondary(dark);
+        if (handle == null) return null;
+        final int touchSlop = android.view.ViewConfiguration.get(handle.getContext()).getScaledTouchSlop();
+        handle.setClickable(true);
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            private float downRawY = 0f;
+            private boolean dragged = false;
+            private android.view.VelocityTracker vt;
 
-        LinearLayout bar = new LinearLayout(ctx);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(YiwayDexBridge.dp(10f), YiwayDexBridge.dp(10f), YiwayDexBridge.dp(10f), YiwayDexBridge.dp(12f));
-        float r28 = YiwayDexBridge.dpf(28f);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(surface);
-        bg.setCornerRadii(new float[]{r28, r28, r28, r28, 0f, 0f, 0f, 0f});
-        bg.setStroke(YiwayDexBridge.dp(0.75f), blendArgb(surface, YiwayDexBridge.isDarkTheme() ? 0xFFFFFFFF : 0xFF000000, 0.09f));
-        bar.setBackground(bg);
-        if (Build.VERSION.SDK_INT >= 21) {
-            bar.setElevation(YiwayDexBridge.dpf(10f));
-        }
-
-        int sel = Math.max(0, Math.min(Math.max(0, n - 1), selectedIndex));
-        final BottomNavState st = new BottomNavState(n, sel, accent, surface, textPrimary, textSecondary);
-        bar.setTag(st);
-
-        for (int i = 0; i < n; i++) {
-            final int idx = i;
-            LinearLayout item = new LinearLayout(ctx);
-            item.setOrientation(LinearLayout.VERTICAL);
-            item.setGravity(Gravity.CENTER);
-            item.setPadding(YiwayDexBridge.dp(4f), YiwayDexBridge.dp(6f), YiwayDexBridge.dp(4f), YiwayDexBridge.dp(4f));
-            item.setClickable(true);
-            applyPressScale(item);
-
-            LinearLayout pillWrap = new LinearLayout(ctx);
-            pillWrap.setGravity(Gravity.CENTER);
-            pillWrap.setPadding(YiwayDexBridge.dp(18f), YiwayDexBridge.dp(4f), YiwayDexBridge.dp(18f), YiwayDexBridge.dp(4f));
-            GradientDrawable pillBg = new GradientDrawable();
-            pillBg.setCornerRadius(YiwayDexBridge.dpf(16f));
-            pillWrap.setBackground(pillBg);
-
-            TextView gtv = new TextView(ctx);
-            String gl = (glyphs != null && i < glyphs.length && glyphs[i] != null) ? glyphs[i] : "•";
-            gtv.setText(gl);
-            gtv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5f);
-            gtv.setGravity(Gravity.CENTER);
-            gtv.setIncludeFontPadding(false);
-            pillWrap.addView(gtv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            item.addView(pillWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, YiwayDexBridge.dp(30f)));
-
-            TextView tv = new TextView(ctx);
-            tv.setText(labels[i]);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f);
-            tv.setTypeface(Typeface.DEFAULT_BOLD);
-            tv.setGravity(Gravity.CENTER);
-            tv.setSingleLine(true);
-            tv.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams lpT = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lpT.topMargin = YiwayDexBridge.dp(3f);
-            item.addView(tv, lpT);
-
-            st.items.add(item);
-            st.pills.add(pillBg);
-            st.icons.add(gtv);
-            st.labels.add(tv);
-
-            item.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (st.selected == idx) return;
-                    try { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
-                    animateBottomNav(st, idx);
-                    if (onSelect != null) onSelect.onReceiveValue(idx);
-                }
-            });
-
-            bar.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        }
-        applyBottomNavVisuals(st);
-        return bar;
-    }
-
-    public static void setBottomNavSelected(View bar, int idx) {
-        if (bar == null || !(bar.getTag() instanceof BottomNavState)) return;
-        BottomNavState st = (BottomNavState) bar.getTag();
-        if (idx < 0 || idx >= st.items.size() || st.selected == idx) return;
-        animateBottomNav(st, idx);
-    }
-
-    private static void animateBottomNav(final BottomNavState st, final int target) {
-        if (st.animator != null) st.animator.cancel();
-        st.selected = target;
-        final float[] start = st.progress.clone();
-        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
-        anim.setDuration(260L);
-        anim.setInterpolator(new OvershootInterpolator(0.95f));
-        anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
-            public void onAnimationUpdate(ValueAnimator a) {
-                float raw = (Float) a.getAnimatedValue();
-                float clamped = Math.max(0f, Math.min(1f, raw));
-                for (int i = 0; i < st.progress.length; i++) {
-                    float goal = (i == target) ? 1f : 0f;
-                    st.progress[i] = start[i] + (goal - start[i]) * clamped;
+            public boolean onTouch(View v, MotionEvent ev) {
+                int action = ev.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    downRawY = ev.getRawY();
+                    dragged = false;
+                    if (vt != null) vt.recycle();
+                    vt = android.view.VelocityTracker.obtain();
+                    MotionEvent raw = MotionEvent.obtain(ev);
+                    raw.setLocation(ev.getRawX(), ev.getRawY());
+                    vt.addMovement(raw);
+                    raw.recycle();
+                    if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                    return true;
+                } else if (action == MotionEvent.ACTION_MOVE) {
+                    float dy = ev.getRawY() - downRawY;
+                    if (vt != null) {
+                        MotionEvent raw = MotionEvent.obtain(ev);
+                        raw.setLocation(ev.getRawX(), ev.getRawY());
+                        vt.addMovement(raw);
+                        raw.recycle();
+                    }
+                    if (!dragged && Math.abs(dy) > touchSlop) {
+                        dragged = true;
+                    }
+                    if (dragged && onDeltaY != null) {
+                        onDeltaY.onReceiveValue(dy);
+                    }
+                    return true;
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    float velY = 0f;
+                    if (vt != null) {
+                        vt.computeCurrentVelocity(1000);
+                        velY = vt.getYVelocity();
+                        vt.recycle();
+                        vt = null;
+                    }
+                    if (!dragged) {
+                        if (action == MotionEvent.ACTION_UP && onTap != null) {
+                            onTap.run();
+                        }
+                    } else if (onReleaseVelY != null) {
+                        onReleaseVelY.onReceiveValue(velY);
+                    }
+                    return true;
                 }
-                applyBottomNavVisuals(st);
+                return false;
             }
         });
-        st.animator = anim;
-        anim.start();
-    }
-
-    private static void applyBottomNavVisuals(BottomNavState st) {
-        int onAccent = resolveContrastOnColor(st.accent);
-        int pillSoft = blendArgb(st.surface, st.accent, 1.0f);
-        for (int i = 0; i < st.items.size(); i++) {
-            float p = st.progress[i];
-            int pCol = Color.argb(
-                    Math.round(p * 255f),
-                    Color.red(pillSoft), Color.green(pillSoft), Color.blue(pillSoft)
-            );
-            st.pills.get(i).setColor(pCol);
-            st.icons.get(i).setTextColor(blendArgb(st.textSecondary, onAccent, p));
-            st.labels.get(i).setTextColor(blendArgb(st.textSecondary, st.accent, p));
-            float sx = 0.90f + 0.10f * p;
-            View pill = (View) st.icons.get(i).getParent();
-            pill.setScaleX(sx);
-        }
+        return handle;
     }
 
     /**
@@ -1432,6 +1331,7 @@ public final class YiwayM3eUi {
     public static final class ElasticOverscrollLayout extends android.widget.FrameLayout {
         private final View scrollChild;
         private boolean topEnabled;
+        private boolean bottomEnabled = true;
         private boolean refreshing = false;
         private final ValueCallback<Boolean> onPullRefresh;
         private final WavyProgressView topWheel;
@@ -1517,6 +1417,16 @@ public final class YiwayM3eUi {
             }
         }
 
+        public void setBottomEnabled(boolean enabled) {
+            this.bottomEnabled = enabled;
+            if (!enabled && activeDir == -1) {
+                activeDir = 0;
+                endPill.setVisibility(View.GONE);
+                endPill.setAlpha(0f);
+                scrollChild.setTranslationY(0f);
+            }
+        }
+
         public void setBottomInsetPx(int px) {
             endLp.bottomMargin = Math.max(0, px);
             endPill.setLayoutParams(endLp);
@@ -1562,9 +1472,14 @@ public final class YiwayM3eUi {
                     if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                     return true;
                 }
-                if (dy < 0f && !scrollChild.canScrollVertically(1)) {
+                if (dy < 0f && bottomEnabled && !scrollChild.canScrollVertically(1)) {
                     activeDir = -1;
                     downY = ev.getY();
+                    int liveAcc = resolveAccentColor();
+                    if (endPill.getBackground() instanceof GradientDrawable) {
+                        ((GradientDrawable) endPill.getBackground()).setColor(liveAcc);
+                    }
+                    endPill.setTextColor(resolveContrastOnColor(liveAcc));
                     endPill.setVisibility(View.VISIBLE);
                     if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                     return true;
@@ -1600,8 +1515,8 @@ public final class YiwayM3eUi {
                     refreshing = true;
                     topWheel.setVisibility(View.VISIBLE);
                     topWheel.setIndeterminate(true);
-                    scrollChild.animate().translationY(YiwayDexBridge.dpf(54f)).setDuration(180L).setInterpolator(decel).start();
-                    topWheel.animate().translationY(YiwayDexBridge.dpf(14f)).alpha(1f).setDuration(180L).setInterpolator(decel).start();
+                    scrollChild.animate().translationY(YiwayDexBridge.dpf(54f)).setDuration(scaleDur(180L)).setInterpolator(decel).start();
+                    topWheel.animate().translationY(YiwayDexBridge.dpf(14f)).alpha(1f).setDuration(scaleDur(180L)).setInterpolator(decel).start();
                     if (onPullRefresh != null) onPullRefresh.onReceiveValue(true);
                     postDelayed(new Runnable() {
                         @Override
@@ -1650,8 +1565,8 @@ public final class YiwayM3eUi {
         private void animateToRest() {
             if (springAnim != null) springAnim.cancel();
             currentOffset = 0f;
-            scrollChild.animate().translationY(0f).setDuration(220L).setInterpolator(decel).start();
-            endPill.animate().alpha(0f).translationY(YiwayDexBridge.dpf(52f)).setDuration(200L).setInterpolator(decel)
+            scrollChild.animate().translationY(0f).setDuration(scaleDur(220L)).setInterpolator(decel).start();
+            endPill.animate().alpha(0f).translationY(YiwayDexBridge.dpf(52f)).setDuration(scaleDur(200L)).setInterpolator(decel)
                     .withEndAction(new Runnable() {
                         @Override
                         public void run() {
@@ -1659,7 +1574,7 @@ public final class YiwayM3eUi {
                         }
                     }).start();
             if (!refreshing) {
-                topWheel.animate().alpha(0f).translationY(-YiwayDexBridge.dpf(56f)).setDuration(200L).setInterpolator(decel)
+                topWheel.animate().alpha(0f).translationY(-YiwayDexBridge.dpf(56f)).setDuration(scaleDur(200L)).setInterpolator(decel)
                         .withEndAction(new Runnable() {
                             @Override
                             public void run() {
@@ -1688,6 +1603,12 @@ public final class YiwayM3eUi {
         }
     }
 
+    public static void setElasticBottomEnabled(View container, boolean enabled) {
+        if (container instanceof ElasticOverscrollLayout) {
+            ((ElasticOverscrollLayout) container).setBottomEnabled(enabled);
+        }
+    }
+
     public static void setElasticBottomInset(View container, int insetPx) {
         if (container instanceof ElasticOverscrollLayout) {
             ((ElasticOverscrollLayout) container).setBottomInsetPx(insetPx);
@@ -1697,20 +1618,6 @@ public final class YiwayM3eUi {
     public static void finishElasticRefresh(View container) {
         if (container instanceof ElasticOverscrollLayout) {
             ((ElasticOverscrollLayout) container).finishRefresh();
-        }
-    }
-
-    private static void applyNavVisuals(GroupState st, int surface, int accent, int textPrimary) {
-        int onAccent = resolveContrastOnColor(accent);
-        float baseR = YiwayDexBridge.dpf(14f);
-        float activeR = YiwayDexBridge.dpf(22f);
-        for (int i = 0; i < st.itemViews.size(); i++) {
-            float p = st.progress[i];
-            GradientDrawable bg = st.backgrounds.get(i);
-            bg.setColor(blendArgb(surface, accent, p));
-            float r = baseR + (activeR - baseR) * p;
-            bg.setCornerRadius(r);
-            st.titleViews.get(i).setTextColor(blendArgb(textPrimary, onAccent, p));
         }
     }
 }

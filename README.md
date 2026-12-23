@@ -16,11 +16,14 @@ The loader (`ylwayTweaks.elyx`) ships only the shared native runtime (`classes.d
 - **TDesktop** — TDesktop-style last seen formatting.
 - **Zwy Tweaks** — CompactPlugins + Material settings list (`msl.dex`, no ZwyLib).
 - **Plugin Export** — export/share `.plugin`, `.elyx`, `.eaf`, or full `.ylwaypkg` bundles with settings/data and import via file picker.
-- **Shortcuts** — pin plugin settings shortcuts to the home screen.
+- **Shortcuts** — in-app plugin shortcuts for exteraGram menus and `tg://shortcuts` links.
 - **Anonymous Stickers** — strip sticker set links when sending stickers.
 - **Local Names** — local display name overrides for users and chats.
 - **Message Editor** — local message edits, timestamp edits, and local deletion.
 - **Security** — phishing/tracker link guard (lazy `mmap` index or lite mode).
+- **Bot Login** — log in to bot accounts using their API token (native DEX).
+- **Vanilla Player** — forces the default Telegram music player everywhere in exteraGram 13.4.6.
+- **PSTranslate** — auto-translate plugin settings (Bing + Google with cache).
 
 ## Build
 

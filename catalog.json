@@ -2,7 +2,7 @@
   "schema": 3,
   "plugin_id": "ylwayTweaks",
   "author": "@ylway",
-  "version": "0.3",
+  "version": "0.4",
   "target_etg": "13.4.6",
   "repo": {
     "provider": "github",
@@ -11,7 +11,7 @@
     "branch": "main"
   },
   "loader": {
-    "version": "0.3",
+    "version": "0.4",
     "asset": "ylwayTweaks.elyx",
     "url": "https://github.com/ver4y7/ylwayTweaks/releases/latest"
   },
@@ -42,15 +42,15 @@
     },
     {
       "id": "badge",
-      "version": "0.4",
+      "version": "0.5",
       "section": "ui",
       "title": "Badge",
       "title_ru": "Значок",
       "desc": "Cherrygram badges, Epic tiers, Custom $50 badges & 3D showcase",
       "desc_ru": "Значки Cherrygram, Epic-уровни, Custom $50 бейджи и 3D-окно",
       "package": "store/tweaks/badge.zip",
-      "size_bytes": 12081,
-      "sha256": "b59b8eda6ecc433a63701d8cda1173940c84a138f966992c50ed2db6544680c5"
+      "size_bytes": 13001,
+      "sha256": "aa38598998bed0df4fe14a7327957fc68dc51c30e8e0fd8c9dda441e918e5e6c"
     },
     {
       "id": "photo",
@@ -66,27 +66,27 @@
     },
     {
       "id": "pill",
-      "version": "0.4",
+      "version": "0.5",
       "section": "ui",
       "title": "Pill",
       "title_ru": "Таблетка",
       "desc": "Moves Pill Stack from search bar into the main header",
       "desc_ru": "Перенос Pill Stack из поиска в шапку главного экрана",
       "package": "store/tweaks/pill.zip",
-      "size_bytes": 17292,
-      "sha256": "b2910e87b36d103d836ad2906143cc55f7d682b21a45d411789165575e32b059"
+      "size_bytes": 18171,
+      "sha256": "0ad45be50b32aa047aa45251a58f1faae688c7d2345d5077b5014d636b4175b7"
     },
     {
       "id": "marquee",
-      "version": "0.1",
+      "version": "0.2",
       "section": "ui",
       "title": "Marquee",
       "title_ru": "Бегущая строка",
       "desc": "Smooth scrolling text for long titles and profile names",
       "desc_ru": "Плавная прокрутка длинных заголовков и имён",
       "package": "store/tweaks/marquee.zip",
-      "size_bytes": 1470,
-      "sha256": "41700aca4c6d24ad33c499aed4770156171a4fc462b350aa434cdab20b60b3ed"
+      "size_bytes": 1753,
+      "sha256": "d2e882c7e7744bec5326a3ce1fc9638a84a56f8e52909fdb32c3bcd66cf6daf9"
     },
     {
       "id": "tdesktop",
@@ -102,31 +102,31 @@
     },
     {
       "id": "zwy",
-      "version": "0.2",
+      "version": "0.3",
       "section": "ui",
       "title": "Zwy Tweaks",
       "title_ru": "Zwy Твики",
       "desc": "CompactPlugins + Material 3 settings list (zero ZwyLib)",
       "desc_ru": "CompactPlugins + Material 3 список настроек без ZwyLib",
       "package": "store/tweaks/zwy.zip",
-      "size_bytes": 38317,
-      "sha256": "4c75ce7c34b87b4085bda32431122c02c645ab12e49f6b3b255d3b7ada4a5847"
+      "size_bytes": 38268,
+      "sha256": "8ed625baf422b3c1beb112e4409cd2f9f461df7b51087348ffbcdbc688866ab8"
     },
     {
       "id": "export",
-      "version": "0.3",
+      "version": "0.4",
       "section": "tools",
       "title": "Plugin Export",
       "title_ru": "Экспорт плагинов",
       "desc": "Export/share .plugin, .elyx, .eaf & .ylwaypkg; import via file picker",
       "desc_ru": "Экспорт и отправка .plugin, .elyx, .eaf и .ylwaypkg; импорт через проводник",
       "package": "store/tweaks/export.zip",
-      "size_bytes": 6469,
-      "sha256": "4d6e6f06979eeece5e6b5d04af74c5edeef7b910e50321de16f93281a977228d"
+      "size_bytes": 10333,
+      "sha256": "f23d61c2bf0240fdd05ba01a36298ec88dd56d146fc2927e7afeab19bec7da06"
     },
     {
       "id": "shortcuts",
-      "version": "0.3",
+      "version": "0.4",
       "section": "tools",
       "title": "Shortcuts",
       "title_ru": "Ярлыки",
@@ -138,39 +138,39 @@
     },
     {
       "id": "stickers",
-      "version": "0.1",
+      "version": "0.2",
       "section": "tools",
       "title": "Anonymous Stickers",
       "title_ru": "Анонимные стикеры",
       "desc": "Sends stickers without linking to the source sticker pack",
       "desc_ru": "Отправка стикеров без привязки к исходному стикерпаку",
       "package": "store/tweaks/stickers.zip",
-      "size_bytes": 1431,
-      "sha256": "e7e2407134ad88939e05e707ec15382beb69447eff80096e9c8ec9fdefd762cd"
+      "size_bytes": 3650,
+      "sha256": "dea812c835308e2c5783390c33237a336945e343443f9335e1f94d1c360dd536"
     },
     {
       "id": "names",
-      "version": "0.1",
+      "version": "0.2",
       "section": "tools",
       "title": "Local Names",
       "title_ru": "Локальные имена",
       "desc": "Custom local display names for contacts, groups & channels",
       "desc_ru": "Локальные имена контактов, групп и каналов",
       "package": "store/tweaks/names.zip",
-      "size_bytes": 2818,
-      "sha256": "8f577f6c13ef1c6ceb68499dd80ab3a1e1d4d2d8613a682327e036913fbf7854"
+      "size_bytes": 3768,
+      "sha256": "d58aeb7cf5b51444411a477adf62e75083067cfcb244743679afb3bbdf5d06d0"
     },
     {
       "id": "messages",
-      "version": "0.2",
+      "version": "0.3",
       "section": "tools",
       "title": "Message Editor",
       "title_ru": "Редактор сообщений",
       "desc": "Local message editing, timestamps & local deletion",
       "desc_ru": "Локальное изменение текста, времени и удаление сообщений",
       "package": "store/tweaks/messages.zip",
-      "size_bytes": 3155,
-      "sha256": "5dd18e07daa92bdffe499f9dd2cf9c5a5efb7fe6a7a13b9fdda0b08eaf036648"
+      "size_bytes": 3725,
+      "sha256": "27883709bc2788217c168f79c0ca6d3661d7bd7681f4f5b43750a8335ba028db"
     },
     {
       "id": "security",
@@ -198,7 +198,7 @@
     },
     {
       "id": "player",
-      "version": "0.4",
+      "version": "0.5",
       "section": "ui",
       "title": "Vanilla Player",
       "title_ru": "Vanilla Player",

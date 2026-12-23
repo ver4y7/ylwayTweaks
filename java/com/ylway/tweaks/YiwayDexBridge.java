@@ -213,6 +213,46 @@ public final class YiwayDexBridge {
     }
 
     /**
+     * Pure-Java messagesDeleted notification avoiding Chaquopy Long/Integer varargs boxing crashes.
+     */
+    public static void postMessagesDeleted(int account, int[] msgIds, long channelId) {
+        try {
+            Class<?> ncCls = Class.forName("org.telegram.messenger.NotificationCenter");
+            Method getNc = ncCls.getDeclaredMethod("getInstance", int.class);
+            Object nc = getNc.invoke(null, Integer.valueOf(account));
+            if (nc == null) return;
+            int id = ncCls.getField("messagesDeleted").getInt(null);
+            Method post = ncCls.getMethod("postNotificationName", int.class, Object[].class);
+            java.util.ArrayList<Integer> list = new java.util.ArrayList<>(msgIds != null ? msgIds.length : 0);
+            if (msgIds != null) {
+                for (int mid : msgIds) {
+                    list.add(Integer.valueOf(mid));
+                }
+            }
+            post.invoke(nc, id, new Object[]{list, Long.valueOf(channelId), Boolean.FALSE});
+        } catch (Throwable t) {
+            Log.w(TAG, "postMessagesDeleted warning: " + t.getMessage());
+        }
+    }
+
+    /**
+     * Pure-Java updateInterfaces notification avoiding Chaquopy Long/Integer varargs boxing crashes.
+     */
+    public static void postUpdateInterfaces(int account, int mask) {
+        try {
+            Class<?> ncCls = Class.forName("org.telegram.messenger.NotificationCenter");
+            Method getNc = ncCls.getDeclaredMethod("getInstance", int.class);
+            Object nc = getNc.invoke(null, Integer.valueOf(account));
+            if (nc == null) return;
+            int id = ncCls.getField("updateInterfaces").getInt(null);
+            Method post = ncCls.getMethod("postNotificationName", int.class, Object[].class);
+            post.invoke(nc, id, new Object[]{Integer.valueOf(mask)});
+        } catch (Throwable t) {
+            Log.w(TAG, "postUpdateInterfaces warning: " + t.getMessage());
+        }
+    }
+
+    /**
      * Pure-Java badge refresh avoiding Chaquopy varargs Long/Integer boxing bugs.
      */
     public static void notifyBadgesChanged() {

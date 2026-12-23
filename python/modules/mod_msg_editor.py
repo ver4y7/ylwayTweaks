@@ -9,13 +9,13 @@ from client_utils import get_last_fragment, get_messages_controller
 from hook_utils import find_class
 from java.lang import Boolean, Integer
 from java.util import ArrayList
-from org.telegram.messenger import AndroidUtilities, MessageObject
+from org.telegram.messenger import AndroidUtilities, MessageObject, NotificationCenter, UserConfig
 from org.telegram.ui import ChatActivity
 from org.telegram.ui.ActionBar import Theme
 from ui.alert import AlertDialogBuilder
 from ui.bulletin import BulletinHelper
 
-from ..i18n import get_lang, tr
+from ylway_pkg.i18n import get_lang, tr
 
 MOD_ID = "msg_editor"
 ENABLED_KEY = "mod_msg_editor_enabled"
@@ -88,11 +88,48 @@ class _CellHook(MethodHook):
             pass
 
 
+def _resolve_message(context):
+    if not isinstance(context, dict):
+        return None
+    msg = context.get("message")
+    if msg is not None:
+        return msg
+    gm = context.get("groupedMessages")
+    if gm is not None:
+        try:
+            lst = getattr(gm, "messages", None)
+            if lst is not None and lst.size() > 0:
+                return lst.get(0)
+        except Exception:
+            pass
+    return None
+
+
+def _refresh_chat_ui(msg):
+    try:
+        if hasattr(msg, "resetLayout"):
+            msg.resetLayout()
+    except Exception:
+        pass
+    try:
+        f = get_last_fragment()
+        if isinstance(f, ChatActivity):
+            lv = f.getChatListView()
+            if lv is not None:
+                ad = lv.getAdapter()
+                if ad is not None:
+                    ad.notifyDataSetChanged()
+                lv.invalidateViews()
+    except Exception as e:
+        log(f"[ylwayTweaks:messages] refresh ui warn: {e}")
+
+
 def _handle_edit(ctx, context):
-    msg = context.get("message") if isinstance(context, dict) else None
+    msg = _resolve_message(context)
     frag = get_last_fragment()
     act = frag.getParentActivity() if frag else None
     if msg is None or act is None:
+        log(f"[ylwayTweaks:messages] edit aborted: msg={msg is not None} act={act is not None} keys={list(context.keys()) if isinstance(context, dict) else type(context)}")
         return
     ru = get_lang() == "ru"
     is_media = not msg.isMediaEmpty()
@@ -131,11 +168,8 @@ def _handle_edit(ctx, context):
             _apply_text(msg, new_text)
             msg.messageOwner.date = new_ts
             msg.forceUpdate = True
-            f = get_last_fragment()
-            if isinstance(f, ChatActivity):
-                ad = f.getChatListView().getAdapter()
-                if ad:
-                    ad.notifyDataSetChanged()
+            _refresh_chat_ui(msg)
+            log(f"[ylwayTweaks:messages] edited id={key[0]} dlg={key[1]}")
             d.dismiss()
         except ValueError:
             BulletinHelper.show_error("Неверный формат времени (HH:MM:SS)" if ru else "Invalid time (HH:MM:SS)", frag)
@@ -172,22 +206,39 @@ def _handle_edit(ctx, context):
     run_on_ui_thread(_show_dlg)
 
 
-def _handle_local_del(context):
-    msg = context.get("message") if isinstance(context, dict) else None
+def _handle_local_del(ctx, context):
+    msg = _resolve_message(context)
     if msg is None:
+        log(f"[ylwayTweaks:messages] del aborted: no message in {list(context.keys()) if isinstance(context, dict) else type(context)}")
         return
     try:
+        mid = int(msg.getId())
+        dlg = int(msg.getDialogId())
         ids = ArrayList()
-        ids.add(Integer(int(msg.getId())))
+        ids.add(Integer(mid))
         _local_del_flag[0] = True
-        get_messages_controller().deleteMessages(ids, None, None, msg.getDialogId(), 0, False, 0)
-    except Exception:
+        mc = get_messages_controller()
+        try:
+            mc.deleteMessages(ids, None, None, dlg, 0, False, 0)
+        except Exception as e1:
+            log(f"[ylwayTweaks:messages] deleteMessages 7-arg warn: {e1}")
+            _local_del_flag[0] = False
+            bridge = ctx.get_java_class("com.ylway.tweaks.YiwayDexBridge") if ctx is not None else None
+            acc = int(UserConfig.selectedAccount)
+            chan_id = int(-dlg - 1000000000000) if dlg < -1000000000000 else 0
+            if bridge is not None:
+                from java import jarray, jint
+                bridge.postMessagesDeleted(acc, jarray(jint)([mid]), chan_id)
+        log(f"[ylwayTweaks:messages] local delete requested id={mid} dlg={dlg}")
+    except Exception as e:
         _local_del_flag[0] = False
+        log(f"[ylwayTweaks:messages] del err: {e}")
 
 
 def on_pre_request(request_name: str):
-    if request_name == "TL_messages_deleteMessages" and _local_del_flag[0]:
+    if request_name in ("TL_messages_deleteMessages", "TL_channels_deleteMessages") and _local_del_flag[0]:
         _local_del_flag[0] = False
+        log(f"[ylwayTweaks:messages] cancelled server request {request_name}")
         return HookResult(strategy=HookStrategy.CANCEL)
     return None
 
@@ -197,23 +248,24 @@ def get_status_badge(ctx) -> str:
 
 
 def enable(ctx):
-    try:
-        ctx.plugin.add_hook("TL_messages_deleteMessages")
-    except Exception:
-        pass
+    for req in ("TL_messages_deleteMessages", "TL_channels_deleteMessages"):
+        try:
+            ctx.plugin.add_hook(req)
+        except Exception as e:
+            log(f"[ylwayTweaks:messages] add_hook {req} warn: {e}")
     if _edited:
         _ensure_cell_hook(ctx)
     if not _menu_ids:
         ru = get_lang() == "ru"
         for mid, txt, ico, fn in (
             ("yiway_msg_edit", "Лок. ред." if ru else "Local edit", "msg_edit", lambda c: _handle_edit(ctx, c)),
-            ("yiway_msg_del", "Лок. уд." if ru else "Local delete", "msg_delete", _handle_local_del),
+            ("yiway_msg_del", "Лок. уд." if ru else "Local delete", "msg_delete", lambda c: _handle_local_del(ctx, c)),
         ):
             try:
                 ctx.plugin.add_menu_item(MenuItemData(menu_type=MenuItemType.MESSAGE_CONTEXT_MENU, text=txt, on_click=fn, item_id=mid, icon=ico))
                 _menu_ids.append(mid)
-            except Exception:
-                pass
+            except Exception as e:
+                log(f"[ylwayTweaks:messages] add_menu_item {mid} err: {e}")
 
 
 def disable(ctx):

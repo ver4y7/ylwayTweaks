@@ -22,7 +22,7 @@ from org.telegram.ui.ActionBar import Theme
 from org.telegram.ui.Components import CubicBezierInterpolator, LayoutHelper
 from ui.bulletin import BulletinHelper
 
-from ..i18n import get_lang
+from ylway_pkg.i18n import get_lang
 
 MOD_ID = "zwy"
 ENABLED_KEY = "mod_zwy_enabled"
@@ -257,9 +257,9 @@ def _sync_msl_settings(ctx):
     if sync is None:
         return
     cfg = ctx.config
+    style_idx = cfg.get_int("zwy_msl_style", 0)
     mapping = {
         "setReorderSettingsList": cfg.get_bool("zwy_msl_reorder", False),
-        "setListStyle": cfg.get_int("zwy_msl_style", 1),
         "setDebloatTgPrem": cfg.get_bool("zwy_debloat_prem", False),
         "setDebloatTgStars": cfg.get_bool("zwy_debloat_stars", False),
         "setDebloatMyTon": cfg.get_bool("zwy_debloat_ton", False),
@@ -268,6 +268,9 @@ def _sync_msl_settings(ctx):
         "setDebloatSendGift": cfg.get_bool("zwy_debloat_gift", False),
         "setDebloatHelpSection": cfg.get_bool("zwy_debloat_help", False),
     }
+    if style_idx in (1, 2):
+        # 1 -> Classic (0), 2 -> Material 3 (1); 0 -> exteraGram default (skip override)
+        mapping["setListStyle"] = style_idx - 1
     for mname, val in mapping.items():
         try:
             for m in sync.getDeclaredMethods():
@@ -313,12 +316,7 @@ def _unload_msl():
 
 
 def get_status_badge(ctx) -> str:
-    parts = []
-    if ctx.config.get_bool("zwy_compact_enabled", True):
-        parts.append("Compact")
-    if ctx.config.get_bool("zwy_msl_enabled", False):
-        parts.append("M3")
-    return "+".join(parts)
+    return "Compact+M3" if ctx.config.get_bool("zwy_compact_enabled", True) else "M3"
 
 
 def enable(ctx):
@@ -332,8 +330,7 @@ def enable(ctx):
                     _hooks.extend(r if isinstance(r, (list, tuple, set)) else [r])
         except Exception as e:
             log(f"[ylwayTweaks:zwy] compact hook warn: {e}")
-    if ctx.config.get_bool("zwy_msl_enabled", False):
-        _load_msl(ctx)
+    _load_msl(ctx)
 
 
 def disable(ctx):
@@ -380,19 +377,12 @@ def build_settings(ctx, sheet):
         on_click=lambda: (_expanded_ids.clear(), BulletinHelper.show_success("OK", get_last_fragment())),
     )
 
-    sheet.new_group("MaterialSettingsList (Без ZwyLib)" if ru else "MaterialSettingsList (No ZwyLib)")
-    sheet.add_switch(
-        "zwy_msl_enabled",
-        "Material 3 список настроек" if ru else "Material 3 main settings list",
-        "Лениво подгружает встроенный DEX только при включении" if ru else "Lazy-loads bundled DEX only when enabled",
-        default=False,
-        on_change=_on_msl,
-    )
+    sheet.new_group("Список настроек" if ru else "Settings list")
     sheet.add_selector(
         "zwy_msl_style",
         "Стиль списка" if ru else "List style",
-        ["Классика", "Material 3"] if ru else ["Classic", "Material 3"],
-        default=1,
+        ["exteraGram (по умолчанию)", "Классика", "Material 3"] if ru else ["exteraGram (default)", "Classic", "Material 3"],
+        default=0,
         on_change=_sync,
     )
     sheet.add_switch("zwy_msl_reorder", "Переупорядочить список" if ru else "Reorder settings list", default=False, on_change=_sync)

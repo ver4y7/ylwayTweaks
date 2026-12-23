@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Build script for the SLIM ylwayTweaks Store Loader (v0.1):
+Build script for the SLIM ylwayTweaks Store Loader (v0.3):
 1. Compiles java/com/ylway/tweaks/*.java -> classes.dex
 2. Syntax-checks loader Python sources (config, i18n, github_sync, ui_m3, main)
 3. Bundles ONLY the loader (ZERO baked-in local tweaks!) into build/ylwayTweaks.elyx
@@ -93,7 +93,7 @@ def main():
         for name in LOADER_FILES:
             zf.write(ROOT / "python" / name, f"ylwayTweaks/src/ylway_pkg/{name}")
 
-    print(f"BUILD SUCCESS (SLIM LOADER v0.1): {OUT_ELYX} ({OUT_ELYX.stat().st_size / 1024.0:.1f} KB)")
+    print(f"BUILD SUCCESS (SLIM LOADER): {OUT_ELYX} ({OUT_ELYX.stat().st_size / 1024.0:.1f} KB)")
 
 
 if __name__ == "__main__":

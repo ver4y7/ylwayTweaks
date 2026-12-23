@@ -412,7 +412,11 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     if act is None:
         return
     ru = ctx.get_lang() == "ru"
-    name = str(UserObject.getFirstName(user) or DialogObject.getName(user) or "User")
+    raw_name = str(UserObject.getFirstName(user) or DialogObject.getName(user) or "")
+    name = raw_name.strip(" \t\n\r\xad\u200b\u200c\u200d\ufeff")
+    if not name:
+        uname = str(getattr(user, "username", "") or "").strip()
+        name = f"@{uname}" if uname else "User"
     account = int(frag.getCurrentAccount())
     my_uid = int(UserConfig.getInstance(account).getClientUserId())
     peer_uid = _get_peer_id(user)
@@ -427,8 +431,8 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     # Joint badges (like @arslan, creator of Cherrygram) show ONLY the inner combined icon in 3D view!
     is_side_by_side = bool(has_ch and etg_meta["is_custom"] and not is_ch_dev)
 
-    etg_back_num = f"#{etg_meta['num']}" if etg_meta.get("num") is not None else ""
-    ch_back_num = f"#{ch_info['num']}" if (has_ch and ch_info.get("num") is not None) else ("Dev" if is_ch_dev else "")
+    etg_back_num = ""
+    ch_back_num = ""
 
     sheet_ref = [None]
     card = LinearLayout(act)
@@ -442,8 +446,6 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     top_bar.setGravity(Gravity.TOP)
 
     name_pill = _make_pill(act, name, alpha_color(etg_col, 0x26), etg_col)
-    name_pill.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5)
-    name_pill.setPadding(_dp(14), _dp(7), _dp(14), _dp(7))
     top_bar.addView(name_pill, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
 
     top_bar.addView(View(act), LinearLayout.LayoutParams(0, 1, 1.0))
@@ -490,38 +492,26 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     if badge_java is not None:
         try:
             if is_ch_dev and peer_uid == CHERRY_DEV_ID:
-                # @arslan: single inner Cherrygram dev badge without backdrop halo!
-                hdr = badge_java.createCombined3DHeader(
-                    act, account, int(EMOJI_CHERRY_DEV), int(CHERRY_DEV_COL), False, True, ch_back_num,
-                )
+                hdr = badge_java.createCherry3DHeader(act, False, True, True)
             elif is_side_by_side:
                 hdr = badge_java.createSideBySideHeader(
                     act, account, int(etg_meta["doc_id"]), int(ch_doc),
                     int(etg_col), bool(etg_meta["is_custom"] or etg_meta["is_dev"]),
                     bool(is_epic), bool(is_ch_dev), bool(is_epic),
-                    etg_back_num, ch_back_num,
+                    "", "",
                 )
             elif etg_meta["has_etg"] and has_ch:
-                dual_doc = EMOJI_DUAL_EPIC if is_epic else EMOJI_DUAL_STD
-                hdr = badge_java.createCombined3DHeader(
-                    act, account, int(dual_doc), int(etg_col), bool(is_epic), bool(is_epic),
-                    f"{etg_back_num} {ch_back_num}".strip(),
-                )
+                hdr = badge_java.createJoint3DHeader(act, bool(is_epic), bool(is_epic))
             elif etg_meta["is_dev"]:
-                dev_doc = int(etg_meta["doc_id"]) if etg_meta.get("doc_id") else ETG_SUPPORTER_DOC
-                hdr = badge_java.createCombined3DHeader(
-                    act, account, dev_doc, int(etg_col), False, True, etg_back_num,
-                )
+                hdr = badge_java.createNative3DArrowHeader(act, rp, "", int(etg_col))
             elif etg_meta["has_etg"] and not etg_meta["is_custom"]:
-                hdr = badge_java.createNative3DArrowHeader(act, rp, etg_back_num, int(etg_col))
+                hdr = badge_java.createNative3DArrowHeader(act, rp, "", int(etg_col))
             elif etg_meta["has_etg"]:
                 hdr = badge_java.createCombined3DHeader(
-                    act, account, int(etg_meta["doc_id"]), int(etg_col), False, True, etg_back_num,
+                    act, account, int(etg_meta["doc_id"]), int(etg_col), False, True, "",
                 )
             else:
-                hdr = badge_java.createCombined3DHeader(
-                    act, account, int(ch_doc), int(cherry_col), bool(is_epic), bool(is_epic), ch_back_num,
-                )
+                hdr = badge_java.createCherry3DHeader(act, bool(is_epic), bool(is_ch_dev), bool(is_epic or is_ch_dev))
             badge_hdr_ref[0] = hdr
             card.addView(hdr)
         except Exception as e:
@@ -614,79 +604,171 @@ def _show_badge_sheet(ctx, frag, user, etg_meta, ch_info):
     info_box.setVisibility(View.GONE)
 
     populated = False
-    # Dedicated Cherrygram support info table (matching Cherrygram Support sheet!)
-    if is_cherry_only:
+    # Dedicated Cherrygram perks rendered as native SupporterFeatureCell rows (strict tier separation, no receipt/counter text!)
+    if is_cherry_only and badge_java is not None:
         if is_ch_dev:
-            ch_txt = (
-                "Создатель / команда разработки Cherrygram (@arsLan).\n"
-                "Официальный разработчик клиента."
-                if ru else
-                "Creator / developer team of Cherrygram (@arsLan)."
-            )
+            ch_rows = [
+                (
+                    "msg_settings",
+                    "Разработчик Cherrygram" if ru else "Cherrygram Developer",
+                    "Создатель и команда разработки клиента (@arsLan)" if ru else "Creator and developer team of Cherrygram (@arsLan)",
+                ),
+            ]
+        elif is_epic:
+            ch_rows = [
+                (
+                    "msg_star",
+                    "Эпический значок Cherrygram" if ru else "Epic Cherrygram Badge",
+                    "Анимированный синий значок с частицами" if ru else "Animated blue badge with native particles",
+                ),
+                (
+                    "msg_gift_premium",
+                    "Маркетплейс подарков" if ru else "Gifts Marketplace",
+                    "Кнопка быстрого доступа в боковом меню" if ru else "Quick access button in the side drawer",
+                ),
+                (
+                    "msg_search",
+                    "Фильтр сообщений" if ru else "Message Filter",
+                    "Гибкая фильтрация сообщений в чатах" if ru else "Flexible message filtering in chats",
+                ),
+                (
+                    "msg_settings",
+                    "Меню сообщения в стиле iOS" if ru else "iOS-style Message Menu",
+                    "Современное контекстное меню сообщений" if ru else "Modern iOS-style context menu",
+                ),
+            ]
         else:
-            ch_txt = (
-                "Варианты поддержки Cherrygram:\n\n"
-                "• Classic — $3 / €3 / 300₽ (5.3 GRAM)\n"
-                "  1. Значок Cherrygram рядом с ником\n"
-                "  2. Компактное меню сообщения\n"
-                "  3. Панель папок внизу экрана\n\n"
-                "• Epic — $6 / €6 / 600₽ (10.6 GRAM)\n"
-                "  1. Эпический значок Cherrygram\n"
-                "  2. Кнопка «Маркетплейс подарков»\n"
-                "  3. Фильтр сообщений\n"
-                "  4. Меню сообщения «в стиле iOS»\n\n"
-                "Подтверждение платежа: @arsLan\n"
-                "950+ человек уже поддержали проект."
-                if ru else
-                "Cherrygram Support tiers:\n\n"
-                "• Classic — $3 / €3 / 300₽ (5.3 GRAM)\n"
-                "  1. Cherrygram badge next to your name\n"
-                "  2. Compact message menu\n"
-                "  3. Bottom folders bar\n\n"
-                "• Epic — $6 / €6 / 600₽ (10.6 GRAM)\n"
-                "  1. Epic Cherrygram badge\n"
-                "  2. Gifts Marketplace drawer button\n"
-                "  3. Message filter\n"
-                "  4. iOS-style message menu\n\n"
-                "Send receipt to @arsLan • 950+ supporters."
-            )
-        ctv = TextView(act)
-        ctv.setText(ch_txt)
-        ctv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.0)
-        ctv.setTextColor(text_primary())
-        ctv.setPadding(_dp(8), _dp(6), _dp(8), _dp(6))
-        info_box.addView(ctv)
-        populated = True
+            ch_rows = [
+                (
+                    "menu_supporter_badge",
+                    "Значок Cherrygram" if ru else "Cherrygram Badge",
+                    "Отображается рядом с вашим именем" if ru else "Displayed next to your name",
+                ),
+                (
+                    "msg_list",
+                    "Компактное меню сообщения" if ru else "Compact Message Menu",
+                    "Упрощённое контекстное меню в чатах" if ru else "Streamlined message context menu",
+                ),
+                (
+                    "msg_folders",
+                    "Панель папок внизу" if ru else "Bottom Folders Bar",
+                    "Быстрое переключение папок снизу экрана" if ru else "Quick folder switching at the bottom",
+                ),
+            ]
+        for ic_name, r_title, r_sub in ch_rows:
+            try:
+                if bool(badge_java.addNativeFeatureCell(info_box, act, rp, ic_name, r_title, r_sub, None)):
+                    populated = True
+            except Exception as ce:
+                log(f"[ylwayTweaks:badge] cherry cell warn: {ce}")
     elif badge_java is not None:
         try:
             if is_custom_or_side and not is_self:
                 populated = bool(badge_java.populateNativeHowToGet(info_box, act, rp, bool(etg_meta["is_custom"])))
             else:
-                populated = bool(badge_java.populateNativePerks(info_box, act, rp))
+                from java import dynamic_proxy
+                from java.lang import Runnable as JRunnable
+                from ylway_pkg.ui_m3 import _keep
+
+                def _on_badge_perk():
+                    try:
+                        if sheet_ref[0] is not None:
+                            sheet_ref[0].dismiss()
+                        pa_cls = JClass.forName("org.telegram.ui.ProfileActivity")
+                        is_own_prof = False
+                        try:
+                            if pa_cls.isInstance(frag) and int(frag.getDialogId()) == my_uid:
+                                is_own_prof = True
+                        except Exception:
+                            pass
+                        if not is_own_prof:
+                            frag.presentFragment(pa_cls.of(my_uid))
+                    except Exception as pe:
+                        log(f"[ylwayTweaks:badge] perk badge nav warn: {pe}")
+
+                def _on_now_playing_perk():
+                    try:
+                        if sheet_ref[0] is not None:
+                            sheet_ref[0].dismiss()
+                        snp_cls = JClass.forName("com.exteragram.messenger.nowplaying.ui.SetupNowPlayingActivity")
+                        frag.presentFragment(snp_cls.getDeclaredConstructor().newInstance())
+                    except Exception as pe:
+                        log(f"[ylwayTweaks:badge] perk now_playing warn: {pe}")
+
+                def _on_early_builds_perk():
+                    try:
+                        if sheet_ref[0] is not None:
+                            sheet_ref[0].dismiss()
+                        ch_link = ""
+                        try:
+                            ru_cls = JClass.forName("com.exteragram.messenger.utils.network.RemoteUtils")
+                            key = ru_cls.getDeclaredField("SUPPORTERS_CHANNEL_LINK").get(None)
+                            ch_link = str(ru_cls.getMethod("getStringConfigValue", JClass.forName("java.lang.String"), JClass.forName("java.lang.String")).invoke(None, key, "") or "").strip()
+                        except Exception:
+                            pass
+                        if ch_link:
+                            JClass.forName("org.telegram.messenger.browser.Browser").openUrl(act, ch_link)
+                        else:
+                            MessagesController.getInstance(account).openByUserName("exteraGram", frag, 1)
+                    except Exception as pe:
+                        log(f"[ylwayTweaks:badge] perk early_builds warn: {pe}")
+
+                class _PerkRun(dynamic_proxy(JRunnable)):
+                    def __init__(self, fn):
+                        super().__init__()
+                        self._fn = fn
+
+                    def run(inner_self):
+                        run_on_ui_thread(inner_self._fn)
+
+                populated = bool(badge_java.populateNativePerks(
+                    info_box, act, rp,
+                    _keep(_PerkRun(_on_badge_perk)),
+                    _keep(_PerkRun(_on_now_playing_perk)),
+                    _keep(_PerkRun(_on_early_builds_perk)),
+                ))
         except Exception as e:
             log(f"[ylwayTweaks:badge] native perks warn: {e}")
 
-    # In self profile (@ylwey): put Early builds channel & Transfer to another account INSIDE the expanded panel!
-    if is_self:
-        actions_row = LinearLayout(act)
-        actions_row.setOrientation(LinearLayout.VERTICAL)
-        actions_row.setPadding(_dp(6), _dp(8), _dp(6), _dp(4))
-        b_early = _mk_btn(
-            "Канал ранних сборок" if ru else "Early builds channel",
-            False,
-            lambda: (sheet_ref[0].dismiss(), MessagesController.getInstance(account).openByUserName("exteraGram", frag, 1)),
-        )
-        b_transfer = _mk_btn(
-            "Передать другому аккаунту" if ru else "Transfer to another account",
-            False,
-            lambda: (sheet_ref[0].dismiss(), _open_donations(frag, False)),
-        )
-        actions_row.addView(b_early, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        lp_tr = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        lp_tr.topMargin = _dp(6)
-        actions_row.addView(b_transfer, lp_tr)
-        info_box.addView(actions_row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        populated = True
+    # In self profile: add native SupporterFeatureCell "Transfer to another account" INSIDE the collapsed perks panel!
+    if is_self and badge_java is not None:
+        try:
+            from java import dynamic_proxy
+            from java.lang import Runnable as JRunnable
+            from ylway_pkg.ui_m3 import _keep
+
+            def _do_native_transfer():
+                try:
+                    cur_frag = frag
+                    container = None
+                    if sheet_ref[0] is not None:
+                        try:
+                            container = sheet_ref[0].getContainer()
+                        except Exception:
+                            container = None
+                    if container is None and cur_frag is not None and hasattr(cur_frag, "getFragmentView"):
+                        container = cur_frag.getFragmentView()
+                    class _PickedRun(dynamic_proxy(JRunnable)):
+                        def run(inner_self):
+                            if sheet_ref[0] is not None:
+                                sheet_ref[0].dismiss()
+                    ok = bool(badge_java.startNativeTransfer(cur_frag, container, sec_btn_ref[0] or card, rp, _keep(_PickedRun())))
+                    if not ok and sheet_ref[0] is not None:
+                        sheet_ref[0].dismiss()
+                        _open_donations(cur_frag, False)
+                except Exception as te:
+                    log(f"[ylwayTweaks:badge] native transfer warn: {te}")
+
+            class _TransferTapRun(dynamic_proxy(JRunnable)):
+                def run(inner_self):
+                    _do_native_transfer()
+
+            tr_title = "Передать другому аккаунту" if ru else "Transfer to another account"
+            tr_sub = "Перенести значок на другой аккаунт" if ru else "Move badge to another account"
+            if bool(badge_java.addNativeTransferCell(info_box, act, rp, tr_title, tr_sub, _keep(_TransferTapRun()))):
+                populated = True
+        except Exception as e:
+            log(f"[ylwayTweaks:badge] addNativeTransferCell warn: {e}")
 
     if not populated:
         if is_custom_or_side:
@@ -776,17 +858,47 @@ class _SupporterAlertHook(MethodHook):
             frag = param.args[0]
             tl_obj = param.args[1] if len(param.args) > 1 else None
             if tl_obj is None:
+                acct = int(frag.getCurrentAccount())
+                tl_obj = UserConfig.getInstance(acct).getCurrentUser()
+            if tl_obj is None:
                 return
             uid = _get_peer_id(tl_obj)
             ch_info = _cherry_map.get(uid)
             etg_meta = _get_orig_etg_meta(uid)
-            # Show custom sheet for ALL Cherry users AND all ETG supporters (arrow/custom)!
             if ch_info is None and not etg_meta["has_etg"]:
                 return
             param.setResult(None)
             run_on_ui_thread(lambda: _show_badge_sheet(self.ctx, frag, tl_obj, etg_meta, ch_info))
         except Exception:
             pass
+
+
+class _SupporterWelcomeHook(MethodHook):
+    """Intercepts own-profile SupporterWelcomeSheet.show(...) so our collapsible 'Ваши возможности' sheet opens."""
+
+    def __init__(self, ctx):
+        self.ctx = ctx
+
+    def before_hooked_method(self, param):
+        if not self.ctx.config.get_bool(ENABLED_KEY, True) or not self.ctx.config.get_bool("badge_3d_sheet", True):
+            return
+        try:
+            frag = param.args[0]
+            if frag is None:
+                return
+            acct = int(frag.getCurrentAccount())
+            me = UserConfig.getInstance(acct).getCurrentUser()
+            if me is None:
+                return
+            uid = _get_peer_id(me)
+            ch_info = _cherry_map.get(uid)
+            etg_meta = _get_orig_etg_meta(uid)
+            if ch_info is None and not etg_meta["has_etg"]:
+                return
+            param.setResult(None)
+            run_on_ui_thread(lambda: _show_badge_sheet(self.ctx, frag, me, etg_meta, ch_info))
+        except Exception as e:
+            log(f"[ylwayTweaks:badge] welcome hook warn: {e}")
 
 
 _suppress_bulletin_ts = [0.0]
@@ -961,6 +1073,13 @@ def _install_hooks(ctx):
     except Exception as e:
         log(f"[ylwayTweaks:badge] hook SupporterBottomSheet warn: {e}")
     try:
+        sws = JClass.forName("com.exteragram.messenger.components.SupporterWelcomeSheet")
+        r = ctx.plugin.hook_all_methods(sws, "show", _SupporterWelcomeHook(ctx))
+        if r:
+            _hooks.extend(r if isinstance(r, (list, tuple, set)) else [r])
+    except Exception as e:
+        log(f"[ylwayTweaks:badge] hook SupporterWelcomeSheet warn: {e}")
+    try:
         hint = JClass.forName("com.exteragram.messenger.components.supporter.SupporterBadgeHint")
         for mn, hk in (("set", _BadgeHintSetHook(ctx)), ("hasNumber", _BadgeHintHasNumberHook(ctx))):
             r = ctx.plugin.hook_all_methods(hint, mn, hk)
@@ -1013,12 +1132,7 @@ def on_unload(ctx):
 def _force_refresh_all_badges(ctx):
     """Forces fresh sync of BOTH exteraGram badges and Cherrygram badges + full UI refresh."""
     ru = ctx.get_lang() == "ru"
-    from ui.bulletin import BulletinHelper
-    from client_utils import get_last_fragment
-    run_on_ui_thread(lambda: BulletinHelper.show_info(
-        "Обновление значков ETG + Cherry…" if ru else "Refreshing all ETG + Cherry badges…",
-        get_last_fragment(),
-    ))
+    ctx.plugin.show_toast("Обновление значков ETG + Cherry…" if ru else "Refreshing all ETG + Cherry badges…")
 
     def _bg():
         # 1. Trigger exteraGram's native ApiController / BadgesController sync
@@ -1055,10 +1169,9 @@ def _force_refresh_all_badges(ctx):
         # 2. Refresh Cherrygram T1+T2 lists & re-inject with full notification mask
         _refresh_cherry_remote(ctx)
         _notify_badges_changed(ctx)
-        run_on_ui_thread(lambda: BulletinHelper.show_success(
-            f"Значки обновлены ({len(_cherry_map)} Cherry)" if ru else f"Badges refreshed ({len(_cherry_map)} Cherry)",
-            get_last_fragment(),
-        ))
+        ctx.plugin.show_toast(
+            f"Значки обновлены ({len(_cherry_map)} Cherry)" if ru else f"Badges refreshed ({len(_cherry_map)} Cherry)"
+        )
 
     threading.Thread(target=_bg, daemon=True).start()
 

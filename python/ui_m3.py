@@ -35,12 +35,19 @@ MATCH_PARENT = -1
 WRAP_CONTENT = -2
 
 _PROXY_REFS = []
+_PINNED_REFS = []
 
 
 def _keep(obj):
     _PROXY_REFS.append(obj)
     if len(_PROXY_REFS) > 600:
         del _PROXY_REFS[:200]
+    return obj
+
+
+def _keep_pinned(obj):
+    """Stores long-lived shell/drawer/timer proxies outside the rotating _PROXY_REFS buffer."""
+    _PINNED_REFS.append(obj)
     return obj
 
 
@@ -265,7 +272,7 @@ def make_pill_button(plugin, ctx, label: str, filled: bool, on_tap, danger: bool
     return btn
 
 
-def present_clean_sheet(plugin, act, card_view, bg_col: int, on_dismiss=None):
+def present_clean_sheet(plugin, act, card_view, bg_col: int, on_dismiss=None, attach_handle_drag: bool = True):
     """
     Single clean 28dp top-rounded BottomSheet card with a semi-transparent drag handle pill
     floating ABOVE the card (nothing behind the pill, zero double-layer artifact!).
@@ -343,16 +350,17 @@ def present_clean_sheet(plugin, act, card_view, bg_col: int, on_dismiss=None):
             m3.stripBottomSheetChrome(sheet, int(_i32(bg_col)))
         except Exception:
             pass
-        try:
-            class _DismissRun(dynamic_proxy(JRunnable)):
-                def run(inner_self):
-                    try:
-                        sheet.dismiss()
-                    except Exception:
-                        pass
-            m3.attachHandleDragToDismiss(handle_zone, outer, _keep(_DismissRun()))
-        except Exception:
-            pass
+        if attach_handle_drag:
+            try:
+                class _DismissRun(dynamic_proxy(JRunnable)):
+                    def run(inner_self):
+                        try:
+                            sheet.dismiss()
+                        except Exception:
+                            pass
+                m3.attachHandleDragToDismiss(handle_zone, outer, _keep(_DismissRun()))
+            except Exception:
+                pass
     # Tapping transparent area around handle_zone (above card) also dismisses cleanly
     outer.setOnClickListener(make_click(lambda _v: sheet.dismiss()))
     card_view.setClickable(True)
@@ -472,15 +480,6 @@ def make_nav_bar(plugin, labels, selected_idx: int, on_select):
         outer = FrameLayout(ctx)
         outer.setBackgroundColor(Color.TRANSPARENT)
         outer.setPadding(_dp(12), _dp(2), _dp(12), _dp(8))
-        m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if plugin else None
-        if m3 is not None:
-            try:
-                bar = m3.createNavTabBar(ctx, jarray(jclass("java.lang.String"))(lbls), int(selected_idx), make_int_cb(on_select))
-                outer.addView(bar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-                outer.setLayoutParams(ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-                return outer
-            except Exception as e:
-                log(f"[ylwayTweaks] nav bar fallback: {e}")
         row = LinearLayout(ctx)
         row.setOrientation(LinearLayout.HORIZONTAL)
         for i, lbl in enumerate(lbls):
@@ -535,17 +534,24 @@ def make_custom_row(create_view_fn):
 def show_sheet_toast(plugin, sheet, message: str, is_error: bool = False):
     """Shows a floating pill toast DIRECTLY OVER the topmost open BottomSheet so it's never hidden behind it."""
     target = sheet
-    if target is None and plugin is not None:
-        stack = getattr(plugin, "_sheet_stack", None)
-        if stack:
-            target = stack[-1]
-    m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if plugin else None
-    if m3 is not None and target is not None:
+    use_overlay = True
+    if plugin is not None and hasattr(plugin, "config"):
         try:
-            m3.showOverlayToast(target, str(message), bool(is_error))
-            return
+            use_overlay = bool(plugin.config.get_bool("ui_toast_overlay", True))
         except Exception:
             pass
+    if use_overlay:
+        if target is None and plugin is not None:
+            stack = getattr(plugin, "_sheet_stack", None)
+            if stack:
+                target = stack[-1]
+        m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if plugin else None
+        if m3 is not None and target is not None:
+            try:
+                m3.showOverlayToast(target, str(message), bool(is_error))
+                return
+            except Exception:
+                pass
     try:
         if is_error:
             BulletinHelper.show_error(str(message), get_last_fragment())
@@ -556,10 +562,13 @@ def show_sheet_toast(plugin, sheet, message: str, is_error: bool = False):
 
 
 def make_wavy_progress(plugin, ctx, color=None):
-    m3 = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi") if plugin else None
-    if m3 is not None:
+    wavy_cls = plugin.get_java_class("com.ylway.tweaks.YiwayM3eUi$WavyProgressView") if plugin else None
+    if wavy_cls is not None:
         try:
-            return m3.createM3WavyProgress(ctx, int(_i32(accent_color() if color is None else color)))
+            v = wavy_cls(ctx, int(_i32(accent_color() if color is None else color)))
+            sz = _dp(30)
+            v.setLayoutParams(LinearLayout.LayoutParams(sz, sz))
+            return v
         except Exception:
             pass
     from android.widget import ProgressBar
@@ -894,7 +903,7 @@ class M3SheetBuilder:
     def show(self):
         ctx = self.act
         bg_col = canvas_bg_color()
-        hdr_col = surface_color()
+        hdr_col = bg_col
         card = LinearLayout(ctx)
         card.setOrientation(LinearLayout.VERTICAL)
 
@@ -931,11 +940,13 @@ class M3SheetBuilder:
             if bw is None:
                 return
             if animate:
+                d_in = self.plugin._anim_ms(220) if (self.plugin is not None and hasattr(self.plugin, "_anim_ms")) else 220
+                d_out = self.plugin._anim_ms(190) if (self.plugin is not None and hasattr(self.plugin, "_anim_ms")) else 190
                 if is_on:
                     bw.setVisibility(View.VISIBLE)
-                    bw.animate().alpha(1.0).scaleY(1.0).setDuration(220).start()
+                    bw.animate().alpha(1.0).scaleY(1.0).setDuration(int(d_in)).start()
                 else:
-                    bw.animate().alpha(0.0).scaleY(0.96).setDuration(190).withEndAction(
+                    bw.animate().alpha(0.0).scaleY(0.96).setDuration(int(d_out)).withEndAction(
                         _keep(type("_H", (dynamic_proxy(JRunnable),), {"run": lambda _s: bw.setVisibility(View.GONE)})())
                     ).start()
             else:
@@ -1022,12 +1033,13 @@ class M3SheetBuilder:
         if m3 is not None:
             try:
                 scroll_host = m3.createElasticScrollShell(ctx, scroll, False, None)
+                m3.setElasticBottomEnabled(scroll_host, bool(self.plugin.config.get_bool("ui_elastic_end", True)))
             except Exception as e:
                 log(f"[ylwayTweaks] sheet elastic fallback: {e}")
         body_shell.addView(scroll_host, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
         card.addView(body_shell, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
 
-        self._sheet = present_clean_sheet(self.plugin, ctx, card, hdr_col, on_dismiss=self._stop_ticker)
+        self._sheet = present_clean_sheet(self.plugin, ctx, card, hdr_col, on_dismiss=self._stop_ticker, attach_handle_drag=False)
         # Dynamic height: wrap_content capped at 70% screen height -> 100% fullscreen (fills status bar!) -> peek -> fast swipe dismiss!
         if m3 is not None and self._sheet is not None:
             try:

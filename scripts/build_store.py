@@ -18,22 +18,25 @@ OLD_MODS = ROOT / "python" / "modules"
 OUT_STORE = ROOT / "store" / "tweaks"
 CATALOG = ROOT / "catalog.json"
 
-STORE_VERSION = "0.3"
+STORE_VERSION = "0.4"
 OWNER = "ver4y7"
 REPO = "ylwayTweaks"
 BRANCH = "main"
 
 TWEAK_VERSIONS = {
     "background": "0.3",
-    "badge": "0.4",
-    "export": "0.3",
+    "badge": "0.5",
+    "export": "0.4",
     "photo": "0.2",
-    "pill": "0.4",
-    "messages": "0.2",
-    "zwy": "0.2",
+    "pill": "0.5",
+    "marquee": "0.2",
+    "messages": "0.3",
+    "names": "0.2",
+    "stickers": "0.2",
+    "zwy": "0.3",
     "bot_login": "0.1",
-    "shortcuts": "0.3",
-    "player": "0.4",
+    "shortcuts": "0.4",
+    "player": "0.5",
     "translate": "0.4",
 }
 

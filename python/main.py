@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-ylwayTweaks Store Loader v0.3 (@ylway)
+ylwayTweaks Store Loader v0.4 (@ylway)
 - Unified M3 Expressive geometry: flat telemetry header -> gradient -> convex 28dp body -> pinned bottom nav (28dp top corners)
 - Live RAM (process + baseline delta), battery temperature, CPU & per-module telemetry breakdown
 - M3 Expressive ⋮ popup menu + long-press multiselect (Select all / Deselect all / conditional Remove selected)
@@ -17,15 +17,15 @@ import time
 import traceback
 
 from android.content import Intent
-from android.graphics import Color, Typeface
+from android.graphics import Color, PorterDuff, PorterDuffColorFilter, Typeface
 from android.graphics.drawable import GradientDrawable
 from android.net import Uri
 from android.os import Handler, Looper
-from android.text import TextUtils
+from android.text import TextUtils, TextWatcher
 from android.util import TypedValue
 from android.view import Gravity, HapticFeedbackConstants, View
 from android.webkit import ValueCallback
-from android.widget import FrameLayout, LinearLayout, TextView
+from android.widget import EditText, FrameLayout, ImageView, LinearLayout, ScrollView, TextView
 from android_utils import log, run_on_ui_thread
 from base_plugin import AppEvent, BasePlugin, MethodHook
 from client_utils import get_last_fragment
@@ -37,7 +37,6 @@ from java.lang import Boolean as JBoolean, Class as JClass, Object, Runnable as 
 from java.nio import ByteBuffer
 from org.telegram.messenger import ApplicationLoader
 from ui.alert import AlertDialogBuilder
-from ui.bulletin import BulletinHelper
 
 from .config import (
     DEFAULT_GH_BRANCH,
@@ -64,6 +63,7 @@ from .ui_m3 import (
     _dp,
     _dpf,
     _i32,
+    _keep,
     accent_color,
     alpha_color,
     apply_card_shape,
@@ -73,8 +73,6 @@ from .ui_m3 import (
     make_click,
     make_custom_row,
     make_hero_header,
-    make_morph_checkbox,
-    make_nav_bar,
     make_pill_badge,
     make_pill_button,
     make_section_header,
@@ -87,14 +85,11 @@ from .ui_m3 import (
 
 __id__ = "ylwayTweaks"
 __name__ = "ylwayTweaks"
-__description__ = "ylwayTweaks v0.3 — modular M3 Expressive tweak store & loader for exteraGram 13.4.6+ (@ylway)."
+__description__ = "ylwayTweaks v0.4 — modular M3 Expressive tweak store & loader for exteraGram 13.4.6+ (@ylway)."
 __author__ = "@ylway"
-__version__ = "0.3"
+__version__ = "0.4"
 __app_version__ = ">=12.10.6"
 __sdk_version__ = ">=1.4.4.3"
-
-_PROXY_KEEP = []
-
 
 class _StaticJavaWrapper:
     def __init__(self, java_cls):
@@ -317,7 +312,7 @@ class YiwayTweaksPlugin(BasePlugin):
         self._loaded_mods = {}       # tid -> (module_obj, mod_ctx)
         self._module_errors = {}
         self._mod_metrics = {}       # tid -> {"load_ms": float, "pss_delta": float}
-        self._current_tab = 0        # 0=Installed, 1=Catalog, 2=Settings
+        self._current_tab = 0        # 0=Installed (legacy alias kept for plugins)
         self._busy_ids = set()
         self._selected_ids = set()
         self._select_mode = False
@@ -327,7 +322,6 @@ class YiwayTweaksPlugin(BasePlugin):
         self._catalog_fetching = False
         self._shell_attached = False
         self._active_elastic = None
-        self._active_bnav = None
         self._active_list = None
         self._tel_refs = {}
         self._tel_handler = None
@@ -338,6 +332,78 @@ class YiwayTweaksPlugin(BasePlugin):
         self._installed_cache = None
         self._catalog_cache = None
         self._more_menu_item = None
+        # Dual-drawer state
+        self._settings_open = False
+        self._catalog_open = False
+        self._settings_drawer = None
+        self._catalog_drawer = None
+        self._catalog_dock_bg = None
+        self._catalog_content = None
+        self._catalog_elastic = None
+        self._settings_content = None
+        self._scrim_view = None
+        self._dock_normal_row = None
+        self._dock_sel_row = None
+        self._dock_cat_pill = None
+        self._dock_sel_count = None
+        self._dock_sel_all_btn = None
+        self._search_bar = None
+        self._search_input = None
+        self._search_open = False
+        self._search_query = ""
+        self._settings_h = 0
+        self._cat_collapsed_y = 0
+        self._dock_body_h = 0
+        self._dock_total_h = 0
+        self._shell_ctx = None
+        self._shell_proxies = []
+
+    def _keep_shell(self, obj):
+        self._shell_proxies.append(obj)
+        return obj
+
+    def _matches_search(self, entry: dict) -> bool:
+        q = (self._search_query or "").strip().lower()
+        if not q:
+            return True
+        hay = " ".join([
+            str(entry.get("id", "")),
+            str(entry.get("title", "")),
+            str(entry.get("title_ru", "")),
+            str(entry.get("desc", "")),
+            str(entry.get("desc_ru", "")),
+            self._tweak_title(entry),
+            self._tweak_desc(entry),
+        ]).lower()
+        return q in hay
+
+    def _update_dock_state(self):
+        try:
+            installed = self._get_installed()
+            cat = self._get_catalog()
+            store_dir = self.config.get_store_dir()
+            upd = check_updates_summary(store_dir, cat) if cat else {"total_updates": 0}
+            upd_n = int(upd.get("total_updates", 0) or 0)
+            cat_n = len((cat or {}).get("tweaks") or [])
+
+            if self._dock_cat_pill is not None:
+                if upd_n > 0:
+                    self._dock_cat_pill.setText(tr("dock_updates", n=upd_n))
+                else:
+                    self._dock_cat_pill.setText(str(cat_n))
+
+            sel_mode = bool(self._select_mode or self._selected_ids)
+            if self._dock_normal_row is not None and self._dock_sel_row is not None:
+                self._dock_normal_row.setVisibility(View.GONE if sel_mode else View.VISIBLE)
+                self._dock_sel_row.setVisibility(View.VISIBLE if sel_mode else View.GONE)
+            if sel_mode:
+                if self._dock_sel_count is not None:
+                    self._dock_sel_count.setText(tr("multiselect_hint", n=len(self._selected_ids)))
+                if self._dock_sel_all_btn is not None:
+                    all_sel = bool(installed) and len(self._selected_ids) >= len(installed)
+                    self._dock_sel_all_btn.setText(tr("dock_clear_all") if all_sel else tr("dock_select_all"))
+        except Exception as e:
+            log(f"[ylwayTweaks] _update_dock_state warn: {e}")
 
     def show_toast(self, message: str, is_error: bool = False):
         """Shows toast OVER active BottomSheet when one is open, else native Bulletin."""
@@ -448,12 +514,37 @@ class YiwayTweaksPlugin(BasePlugin):
     def _sync_lang(self):
         mode = self.config.get_str("ui_lang_mode", "en")
         set_lang_mode(mode)
+        self._apply_anim_scale()
         svc = self.get_java_class("com.ylway.tweaks.YiwayServiceManager")
         if svc is not None:
             try:
                 svc.setRussian(get_lang() == "ru")
             except Exception:
                 pass
+
+    def _anim_scale(self) -> float:
+        mode = self.config.get_int("ui_anim_mode", 0)
+        if mode == 1:
+            return 0.55
+        if mode == 2:
+            return 0.05
+        return 1.0
+
+    def _anim_ms(self, base_ms: int) -> int:
+        s = self._anim_scale()
+        return 0 if s <= 0.01 else max(1, int(round(base_ms * s)))
+
+    def _apply_anim_scale(self):
+        m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+        if m3 is not None:
+            try:
+                m3.setAnimationScale(self._anim_scale())
+            except Exception:
+                pass
+
+    def _dbg(self, msg: str):
+        if self.config.get_bool("ui_debug_logs", False):
+            log(f"[ylwayTweaks:dbg] {msg}")
 
     def _install_header_menu_hook(self):
         if self._header_hook is not None:
@@ -616,10 +707,12 @@ class YiwayTweaksPlugin(BasePlugin):
             fn = getattr(pair[0], "on_send_message_hook", None)
             if fn is not None:
                 try:
-                    return fn(pair[1], account, params)
+                    res = fn(pair[1], account, params)
+                    if res is not None:
+                        return res
                 except Exception as e:
                     log(f"[ylwayTweaks] send_message forward warn: {e}")
-        return None
+        return HookResult()
 
     def on_app_event(self, event_type: AppEvent):
         for tid, (mod, mctx) in list(self._loaded_mods.items()):
@@ -677,7 +770,7 @@ class YiwayTweaksPlugin(BasePlugin):
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 app.startActivity(intent)
         except Exception as e:
-            BulletinHelper.show_error(str(e), get_last_fragment())
+            self.show_toast(str(e), is_error=True)
 
     def _telemetry_summary(self) -> dict:
         tel = self.get_java_class("com.ylway.tweaks.YiwayTelemetry")
@@ -735,12 +828,8 @@ class YiwayTweaksPlugin(BasePlugin):
                 else:
                     top_tv.setText(tr("brand_sub", ver=PLUGIN_VERSION, installed=len(installed), active=active_n))
             if badge_tv is not None:
-                if sel_n > 0 or self._select_mode:
-                    bc = _i32(accent_color())
-                    badge_tv.setText(tr("btn_cancel"))
-                else:
-                    bc = _i32(info["status_color"])
-                    badge_tv.setText(tr(info["status_key"]))
+                bc = _i32(info["status_color"])
+                badge_tv.setText(tr(info["status_key"]))
                 badge_tv.setTextColor(bc)
                 gd = badge_tv.getBackground()
                 if gd is not None:
@@ -751,6 +840,7 @@ class YiwayTweaksPlugin(BasePlugin):
                 bot_tv.setText(
                     f"RAM {info['pss']:.0f} MB ({sign}{info['delta']:.0f} MB)  •  {temp_s}  •  CPU {info['cpu']:.1f}%"
                 )
+            self._update_dock_state()
         except Exception as e:
             log(f"[ylwayTweaks] telemetry update warn: {e}")
 
@@ -769,8 +859,7 @@ class YiwayTweaksPlugin(BasePlugin):
                 if plugin_ref._tel_handler is not None:
                     plugin_ref._tel_handler.postDelayed(inner_self, 5000)
 
-        self._tel_runnable = _TelTick()
-        _PROXY_KEEP.append(self._tel_runnable)
+        self._tel_runnable = self._keep_shell(_TelTick())
         self._tel_handler.postDelayed(self._tel_runnable, 5000)
 
     def _stop_tel_ticker(self):
@@ -839,9 +928,426 @@ class YiwayTweaksPlugin(BasePlugin):
         )
         sheet.show()
 
+    def _close_drawers(self):
+        if self._settings_open:
+            self._set_settings_open(False)
+        if self._catalog_open:
+            self._set_catalog_open(False)
+
+    def _set_settings_open(self, open_: bool):
+        sd = self._settings_drawer
+        if sd is None:
+            return
+        open_ = bool(open_)
+        if open_ and self._catalog_open:
+            self._set_catalog_open(False)
+        self._settings_open = open_
+        m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+        d = self._anim_ms(240)
+        collapsed_y = float(-max(0, int(self._settings_h)))
+        target_y = 0.0 if open_ else collapsed_y
+        sd.animate().cancel()
+        sd.animate().translationY(target_y).setDuration(d).start()
+        if self._settings_content is not None:
+            sc_parent = self._settings_content.getParent()
+            if sc_parent is not None:
+                sc_parent.animate().cancel()
+                sc_parent.animate().alpha(1.0 if open_ else 0.0).setDuration(d).start()
+        if self._scrim_view is not None:
+            self._scrim_view.setVisibility(View.VISIBLE if (open_ or self._catalog_open) else View.GONE)
+            self._scrim_view.animate().alpha(1.0 if (open_ or self._catalog_open) else 0.0).setDuration(d).start()
+        if open_ and self._catalog_dock_bg is not None and m3 is not None:
+            m3.setMorphTopDockMode(self._catalog_dock_bg, -1.0)
+
+    def _set_catalog_open(self, open_: bool):
+        cd = self._catalog_drawer
+        if cd is None:
+            return
+        open_ = bool(open_)
+        if open_ and self._settings_open:
+            self._set_settings_open(False)
+        self._catalog_open = open_
+        if open_:
+            self._rebuild_catalog_drawer_content()
+        m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+        d = self._anim_ms(250)
+        target_y = 0.0 if open_ else float(max(0, int(self._cat_collapsed_y)))
+        cd.animate().cancel()
+        cd.animate().translationY(target_y).setDuration(d).start()
+        if self._catalog_dock_bg is not None and m3 is not None:
+            m3.setMorphTopDockMode(self._catalog_dock_bg, 1.0 if open_ else -1.0)
+        if self._scrim_view is not None:
+            self._scrim_view.setVisibility(View.VISIBLE if (open_ or self._settings_open) else View.GONE)
+            self._scrim_view.animate().alpha(1.0 if (open_ or self._settings_open) else 0.0).setDuration(d).start()
+
+    def _toggle_search(self):
+        sb = self._search_bar
+        if sb is None:
+            return
+        self._search_open = not self._search_open
+        d = self._anim_ms(200)
+        sb.animate().cancel()
+        if self._search_open:
+            sb.setVisibility(View.VISIBLE)
+            sb.setAlpha(0.0)
+            sb.setTranslationY(float(_dp(18)))
+            sb.animate().alpha(1.0).translationY(0.0).setDuration(d).start()
+            if self._search_input is not None:
+                try:
+                    self._search_input.requestFocus()
+                except Exception:
+                    pass
+        else:
+            def _hide_sb():
+                if not self._search_open:
+                    sb.setVisibility(View.GONE)
+
+            class _HideRun(dynamic_proxy(JRunnable)):
+                def run(inner_self):
+                    _hide_sb()
+
+            sb.animate().alpha(0.0).translationY(float(_dp(18))).setDuration(d).withEndAction(_keep(_HideRun())).start()
+            if self._search_query:
+                self._search_query = ""
+                if self._search_input is not None:
+                    try:
+                        self._search_input.setText("")
+                    except Exception:
+                        pass
+                self._reload_ui()
+                if self._catalog_open:
+                    self._rebuild_catalog_drawer_content()
+
+    def _maybe_auto_check_catalog(self):
+        try:
+            if not self.config.get_bool("cat_auto_check", True):
+                return
+            now = int(time.time())
+            last_ts = self.config.get_int("cat_last_check_ts", 0)
+            if (now - last_ts) >= 3600:
+                self.config.set("cat_last_check_ts", now)
+                self._refresh_catalog(notify=False)
+        except Exception as e:
+            self._dbg(f"auto_check warn: {e}")
+
+    def _clear_catalog_cache(self):
+        try:
+            p = os.path.join(self.config.get_store_dir(), "catalog_cache.json")
+            if os.path.isfile(p):
+                os.remove(p)
+            self._catalog_cache = None
+            self.show_toast(tr("set_cache_cleared"))
+            self._refresh_catalog(notify=False)
+        except Exception as e:
+            self.show_toast(str(e), is_error=True)
+
+    def _build_settings_drawer_content(self, ctx):
+        box = self._settings_content
+        if box is None:
+            return
+        box.removeAllViews()
+        o, r, b = self._gh_coords()
+        m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+
+        def _add_hdr(title_text, top_dp=12):
+            gt = TextView(ctx)
+            gt.setText(title_text)
+            gt.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.6)
+            gt.setTypeface(Typeface.DEFAULT_BOLD)
+            gt.setTextColor(accent_color())
+            gt.setPadding(_dp(10), _dp(top_dp), _dp(10), _dp(5))
+            box.addView(gt)
+
+        def _add_group_row(row_view, pos, total):
+            lp = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+            if pos > 0:
+                lp.topMargin = _dp(2.5)
+            box.addView(row_view, lp)
+
+        def _action_row(title, sub, on_tap, pos, total, acc=False, dng=False, badge=""):
+            row = LinearLayout(ctx)
+            row.setOrientation(LinearLayout.HORIZONTAL)
+            row.setGravity(Gravity.CENTER_VERTICAL)
+            row.setPadding(_dp(15), _dp(11), _dp(14), _dp(11))
+            apply_card_shape(self, row, pos, total, ripple=True)
+            apply_press_scale(self, row)
+            col = LinearLayout(ctx)
+            col.setOrientation(LinearLayout.VERTICAL)
+            tv = TextView(ctx)
+            tv.setText(title)
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.3)
+            tv.setTypeface(Typeface.DEFAULT_BOLD)
+            tv.setTextColor(_i32(0xFFEF5350) if dng else (accent_color() if acc else text_primary()))
+            col.addView(tv, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            if sub:
+                sv = TextView(ctx)
+                sv.setText(sub)
+                sv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.7)
+                sv.setTextColor(text_secondary())
+                col.addView(sv, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            row.addView(col, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0))
+            if badge:
+                bc = _i32(0xFFEF5350) if dng else accent_color()
+                row.addView(make_pill_badge(ctx, badge, alpha_color(bc, 0x26), bc))
+            row.setClickable(True)
+            row.setOnClickListener(make_click(lambda _v, f=on_tap: f()))
+            _add_group_row(row, pos, total)
+
+        def _switch_row(key, title, sub, default, pos, total, on_change):
+            row = LinearLayout(ctx)
+            row.setOrientation(LinearLayout.HORIZONTAL)
+            row.setGravity(Gravity.CENTER_VERTICAL)
+            row.setPadding(_dp(15), _dp(10), _dp(12), _dp(10))
+            apply_card_shape(self, row, pos, total, ripple=False)
+            col = LinearLayout(ctx)
+            col.setOrientation(LinearLayout.VERTICAL)
+            tv = TextView(ctx)
+            tv.setText(title)
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.3)
+            tv.setTypeface(Typeface.DEFAULT_BOLD)
+            tv.setTextColor(text_primary())
+            col.addView(tv, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            if sub:
+                sv = TextView(ctx)
+                sv.setText(sub)
+                sv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.6)
+                sv.setTextColor(text_secondary())
+                col.addView(sv, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            lp_c = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0)
+            lp_c.rightMargin = _dp(8)
+            row.addView(col, lp_c)
+            val = self.config.get_bool(key, default)
+
+            def _on_t(checked):
+                self.config.set(key, bool(checked))
+                if on_change is not None:
+                    on_change(bool(checked))
+
+            row.addView(make_switch_view(self, ctx, val, _on_t))
+            _add_group_row(row, pos, total)
+
+        # ---- Group 1: Telemetry & Load ----
+        _add_hdr(tr("set_tel_group"), top_dp=4)
+        d = self._telemetry_summary()
+        sign = "+" if d["delta"] >= 0 else ""
+        temp_s = f"{d['temp']:.1f}°C ({d['batt']}%)" if d["temp"] > 0 else "—"
+        top_mods = sorted(
+            self._mod_metrics.items(),
+            key=lambda kv: (kv[1].get("pss_delta", 0.0), kv[1].get("load_ms", 0.0)),
+            reverse=True,
+        )[:3]
+        lines = [f"RAM {d['pss']:.1f} MB ({sign}{d['delta']:.1f} MB)  •  {temp_s}  •  CPU {d['cpu']:.1f}%"]
+        for tid, met in top_mods:
+            lines.append(f"• {tid}: +{met.get('pss_delta', 0.0):.1f} MB ({met.get('load_ms', 0.0):.0f} ms)")
+        info_card = LinearLayout(ctx)
+        info_card.setOrientation(LinearLayout.VERTICAL)
+        info_card.setPadding(_dp(15), _dp(11), _dp(15), _dp(11))
+        apply_card_shape(self, info_card, 0, 3, ripple=False)
+        info_tv = TextView(ctx)
+        info_tv.setText("\n".join(lines))
+        info_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.2)
+        info_tv.setTextColor(text_primary())
+        info_card.addView(info_tv, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        _add_group_row(info_card, 0, 3)
+
+        def _save_base():
+            cur = self._telemetry_summary()
+            self.config.set("telemetry_baseline_pss_mb", round(cur["pss"], 1))
+            self.config.set("telemetry_baseline_temp_c", round(cur["temp"], 1))
+            self.config.set("telemetry_baseline_ts", int(time.time()))
+            self.show_toast(tr("tel_baseline_saved", pss=cur["pss"]))
+            self._update_telemetry_views()
+            self._build_settings_drawer_content(ctx)
+
+        _action_row(tr("tel_reset_baseline"), f"Baseline: {d['baseline']:.1f} MB", _save_base, 1, 3, acc=True)
+        _action_row(tr("menu_status"), tr("status_sub"), self._open_status_sheet, 2, 3)
+
+        # ---- Group 2: Interface & Physics ----
+        _add_hdr(tr("set_ui_group"))
+        sel_card = LinearLayout(ctx)
+        sel_card.setOrientation(LinearLayout.VERTICAL)
+        sel_card.setPadding(_dp(15), _dp(10), _dp(15), _dp(12))
+        apply_card_shape(self, sel_card, 0, 3, ripple=False)
+        st = TextView(ctx)
+        st.setText(tr("set_anim_title"))
+        st.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.3)
+        st.setTypeface(Typeface.DEFAULT_BOLD)
+        st.setTextColor(text_primary())
+        sel_card.addView(st, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        cur_anim = self.config.get_int("ui_anim_mode", 0)
+        anim_labels = [tr("set_anim_expressive"), tr("set_anim_fast"), tr("set_anim_min")]
+        if m3 is not None:
+            def _on_anim(idx):
+                self.config.set("ui_anim_mode", int(idx))
+                self._apply_anim_scale()
+
+            class _AnimCb(dynamic_proxy(ValueCallback)):
+                def onReceiveValue(inner_self, idx):
+                    _on_anim(int(idx))
+
+            lp_sel = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+            lp_sel.topMargin = _dp(8)
+            sel_card.addView(
+                m3.createConnectedSelector(
+                    ctx,
+                    "",
+                    "",
+                    jarray(jclass("java.lang.String"))(anim_labels),
+                    int(cur_anim),
+                    False,
+                    self._keep_shell(_AnimCb()),
+                ),
+                lp_sel,
+            )
+        _add_group_row(sel_card, 0, 4)
+
+        def _on_elastic(val):
+            if m3 is not None:
+                for el in (self._active_elastic, self._catalog_elastic):
+                    if el is not None:
+                        try:
+                            m3.setElasticBottomEnabled(el, bool(val))
+                        except Exception:
+                            pass
+
+        _switch_row("ui_elastic_end", tr("set_elastic_title"), tr("set_elastic_sub"), True, 1, 4, _on_elastic)
+        _switch_row(
+            "ui_compact_cards",
+            tr("set_compact_title"),
+            tr("set_compact_sub"),
+            False,
+            2,
+            4,
+            lambda _v: (self._reload_ui(), self._rebuild_catalog_drawer_content() if self._catalog_open else None),
+        )
+        _ru_ui = get_lang() == "ru"
+        _switch_row(
+            "ui_toast_overlay",
+            "Уведомления поверх окон" if _ru_ui else "Toasts above sheets",
+            "Показывать тосты над открытыми окнами твиков" if _ru_ui else "Draw plugin toasts over open bottom sheets",
+            True,
+            3,
+            4,
+            None,
+        )
+
+        # ---- Group 3: Catalog & Updates ----
+        _add_hdr(tr("set_store_group"))
+        _switch_row("cat_auto_check", tr("set_auto_check_title"), tr("set_auto_check_sub"), True, 0, 3, None)
+        _action_row(tr("set_clear_cache"), tr("set_clear_cache_sub"), self._clear_catalog_cache, 1, 3)
+        _action_row(tr("set_check_all"), f"{o}/{r} ({b})", lambda: self._refresh_catalog(notify=True), 2, 3, acc=True)
+
+        # ---- Group 4: Backup, Language & Debug ----
+        _add_hdr(tr("set_backup_group"))
+        _action_row(tr("btn_backup"), "JSON", self._backup_settings, 0, 5)
+        _action_row(tr("btn_restore"), "JSON", self._restore_settings, 1, 5)
+        _switch_row("ui_debug_logs", tr("set_debug_title"), tr("set_debug_sub"), False, 2, 5, None)
+        _action_row(
+            tr("set_lang_title"),
+            "System (Русский)" if get_lang_mode() == "sys" else "English",
+            lambda: (self._toggle_language(), self._build_settings_drawer_content(ctx)),
+            3,
+            5,
+            badge=("RU" if get_lang() == "ru" else "EN"),
+        )
+        _action_row(tr("btn_reset"), "", self._reset_settings, 4, 5, dng=True)
+
+        # ---- Group 5: About ----
+        _add_hdr(tr("set_about_group"))
+        _action_row(tr("menu_open_github"), f"https://github.com/{o}/{r}", lambda: self._open_url(f"https://github.com/{o}/{r}"), 0, 2)
+        _action_row("@ylway", f"ylwayTweaks v{PLUGIN_VERSION}", lambda: self._open_url("https://t.me/ylway"), 1, 2, badge=f"v{PLUGIN_VERSION}")
+
+    def _rebuild_catalog_drawer_content(self):
+        box = self._catalog_content
+        ctx = self._shell_ctx
+        if box is None or ctx is None:
+            return
+        box.removeAllViews()
+        installed = self._get_installed()
+        cat = self._get_catalog()
+        cat_tweaks = [e for e in (cat.get("tweaks") or []) if self._matches_search(e)]
+        compact = self.config.get_bool("ui_compact_cards", False)
+        if not cat_tweaks:
+            tv = TextView(ctx)
+            tv.setText(tr("catalog_loading") if self._catalog_fetching else tr("catalog_empty"))
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5)
+            tv.setTextColor(text_secondary())
+            tv.setGravity(Gravity.CENTER)
+            tv.setPadding(_dp(16), _dp(24), _dp(16), _dp(24))
+            box.addView(tv, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            return
+        for sec_id, sec_key in (("bg", "sec_bg"), ("ui", "sec_ui"), ("tools", "sec_tools")):
+            group = [e for e in cat_tweaks if e.get("section", "tools") == sec_id]
+            if not group:
+                continue
+            gt = TextView(ctx)
+            gt.setText(tr(sec_key))
+            gt.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.6)
+            gt.setTypeface(Typeface.DEFAULT_BOLD)
+            gt.setTextColor(accent_color())
+            gt.setPadding(_dp(10), _dp(10), _dp(10), _dp(4))
+            box.addView(gt)
+            n = len(group)
+            for i, entry in enumerate(group):
+                tid = str(entry.get("id", ""))
+                rver = str(entry.get("version", "0.1"))
+                inst_meta = installed.get(tid)
+                has_upd = bool(inst_meta and is_newer_version(rver, str(inst_meta.get("version", "0"))))
+                busy = tid in self._busy_ids
+                card = LinearLayout(ctx)
+                card.setOrientation(LinearLayout.HORIZONTAL)
+                card.setGravity(Gravity.CENTER_VERTICAL)
+                vp = _dp(9 if compact else 12)
+                card.setPadding(_dp(14), vp, _dp(12), vp)
+                apply_card_shape(self, card, i, n, ripple=False)
+                col = LinearLayout(ctx)
+                col.setOrientation(LinearLayout.VERTICAL)
+                trow = LinearLayout(ctx)
+                trow.setOrientation(LinearLayout.HORIZONTAL)
+                trow.setGravity(Gravity.CENTER_VERTICAL)
+                tv = TextView(ctx)
+                tv.setText(self._tweak_title(entry))
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.8)
+                tv.setTypeface(Typeface.DEFAULT_BOLD)
+                tv.setTextColor(text_primary())
+                trow.addView(tv, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                vb = make_pill_badge(ctx, f"v{rver}", alpha_color(accent_color(), 0x22), accent_color())
+                lp_v = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+                lp_v.leftMargin = _dp(6)
+                trow.addView(vb, lp_v)
+                col.addView(trow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                if not compact:
+                    dv = TextView(ctx)
+                    dv.setText(self._tweak_desc(entry))
+                    dv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.0)
+                    dv.setTextColor(text_secondary())
+                    dv.setMaxLines(2)
+                    dv.setEllipsize(TextUtils.TruncateAt.END)
+                    lp_d = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+                    lp_d.topMargin = _dp(2)
+                    col.addView(dv, lp_d)
+                lp_c = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0)
+                lp_c.rightMargin = _dp(8)
+                card.addView(col, lp_c)
+                if busy:
+                    btn = make_pill_button(self, ctx, "…", filled=False, on_tap=lambda: None)
+                elif has_upd:
+                    btn = make_pill_button(self, ctx, tr("btn_update", ver=f"v{rver}"), filled=True, on_tap=lambda e=entry: self._install_or_update(e, True))
+                elif inst_meta is not None:
+                    btn = make_pill_button(self, ctx, tr("btn_uninstall"), filled=False, danger=True, on_tap=lambda t=tid, m=inst_meta: self._confirm_uninstall(t, m))
+                else:
+                    btn = make_pill_button(self, ctx, tr("btn_install"), filled=True, on_tap=lambda e=entry: self._install_or_update(e, False))
+                card.addView(btn, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                lp_row = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+                if i > 0:
+                    lp_row.topMargin = _dp(2.5)
+                box.addView(card, lp_row)
+
     def _attach_main_shell(self, act_frag, root, ab):
-        """Transforms ETG's PluginSettingsActivity view into unified M3 Expressive geometry:
-        flat telemetry header -> gradient -> convex 28dp body (with elastic overscroll & pull-to-refresh) -> pinned bottom nav bar."""
+        """Dual opposing drawers with pixel-matched 28dp lock-and-key corners:
+        - Base: installed listView inside ElasticOverscrollLayout + convex 28dp body
+        - Top drawer (_settings_drawer): Settings + telemetry header at bottom (convex bottom 28dp)
+        - Bottom drawer (_catalog_drawer): Action Dock (MorphTopDockDrawable -1 concave <-> +1 convex) + Catalog list."""
         try:
             ctx = root.getContext()
             lv = None
@@ -860,14 +1366,37 @@ class YiwayTweaksPlugin(BasePlugin):
             if m3 is None:
                 return
 
-            hdr_col = surface_color()
-            bg_col = canvas_bg_color()
-            root.setBackgroundColor(_i32(hdr_col))
-
-            # Avoid double-wrapping on recreate
-            old_shell = root.findViewWithTag("ylway_shell_root")
-            if old_shell is not None:
+            if root.findViewWithTag("ylway_shell_root") is not None:
                 return
+
+            self._shell_proxies = []
+            self._shell_ctx = ctx
+            self._settings_open = False
+            self._catalog_open = False
+            self._search_open = False
+            self._apply_anim_scale()
+
+            bg_col = canvas_bg_color()
+            hdr_col = bg_col
+            acc = accent_color()
+            r28 = _dpf(28.0)
+            elastic_bot = self.config.get_bool("ui_elastic_end", True)
+            root.setBackgroundColor(_i32(hdr_col))
+            try:
+                ab.setBackgroundColor(_i32(hdr_col))
+                ab.setCastShadows(False)
+            except Exception:
+                pass
+
+            from org.telegram.messenger import R as TgR
+
+            def _make_tg_icon(res_name, tint_col, size_dp=22):
+                iv = ImageView(ctx)
+                res_id = getattr(TgR.drawable, res_name, TgR.drawable.ic_ab_other)
+                iv.setImageResource(res_id)
+                iv.setColorFilter(PorterDuffColorFilter(_i32(tint_col), PorterDuff.Mode.SRC_IN))
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER)
+                return iv
 
             parent_lv = lv.getParent()
             if parent_lv is not None:
@@ -875,22 +1404,83 @@ class YiwayTweaksPlugin(BasePlugin):
 
             from org.telegram.messenger import AndroidUtilities
             from org.telegram.ui.ActionBar import ActionBar as TgActionBar
+            dm = ctx.getResources().getDisplayMetrics()
+            screen_h = int(dm.heightPixels)
             sb_h = int(AndroidUtilities.statusBarHeight)
             ab_h = int(TgActionBar.getCurrentActionBarHeight())
-            top_pad = max(_dp(78), sb_h + ab_h + _dp(2))
+            top_bar_h = max(_dp(78), sb_h + ab_h + _dp(2))
+            tel_h = _dp(58)
+            dock_body_h = _dp(66)
+            overlap_px = _dp(28)
+            dock_total_h = dock_body_h + overlap_px
+            self._dock_body_h = dock_body_h
+            self._dock_total_h = dock_total_h
 
-            shell = LinearLayout(ctx)
-            shell.setOrientation(LinearLayout.VERTICAL)
+            settings_h = max(_dp(260), screen_h - dock_body_h)
+            self._settings_h = max(_dp(180), settings_h - top_bar_h - tel_h)
+            cat_h = max(_dp(340), screen_h - top_bar_h)
+            self._cat_collapsed_y = max(_dp(180), cat_h - dock_total_h)
+
+            shell = FrameLayout(ctx)
             shell.setTag("ylway_shell_root")
             shell.setBackgroundColor(_i32(hdr_col))
 
-            # Flat top telemetry header (NO bottom corners, NO duplicate ylwayTweaks title!)
+            # ---- Base layer: installed listView inside convex 28dp body ----
+            base_col = LinearLayout(ctx)
+            base_col.setOrientation(LinearLayout.VERTICAL)
+            base_col.setBackgroundColor(_i32(hdr_col))
+            base_col.setPadding(0, top_bar_h + tel_h, 0, 0)
+
+            body_shell = LinearLayout(ctx)
+            body_shell.setOrientation(LinearLayout.VERTICAL)
+            body_shell.setBackgroundColor(_i32(bg_col))
+
+            plugin_ref = self
+            lv.setClipToPadding(False)
+            m3.enforceListPadding(lv, 0, dock_total_h + _dp(20))
+            elastic = m3.createElasticScrollShell(ctx, lv, False, None)
+            elastic.setBackgroundColor(_i32(bg_col))
+            m3.setElasticBottomEnabled(elastic, elastic_bot)
+            m3.setElasticBottomInset(elastic, dock_body_h)
+            body_shell.addView(elastic, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
+            base_col.addView(body_shell, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
+            shell.addView(base_col, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+
+            # ---- Scrim overlay ----
+            scrim = View(ctx)
+            scrim.setBackgroundColor(_i32(0x70000000))
+            scrim.setAlpha(0.0)
+            scrim.setVisibility(View.GONE)
+            scrim.setClickable(True)
+            scrim.setOnClickListener(make_click(lambda _v: self._close_drawers()))
+            shell.addView(scrim, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+
+            # ---- Top Drawer: Settings + Telemetry handle (convex 28dp bottom) ----
+            s_drawer = LinearLayout(ctx)
+            s_drawer.setOrientation(LinearLayout.VERTICAL)
+            s_bg_d = GradientDrawable()
+            s_bg_d.setColor(_i32(bg_col))
+            s_bg_d.setCornerRadii([0.0, 0.0, 0.0, 0.0, r28, r28, r28, r28])
+            s_drawer.setBackground(s_bg_d)
+            s_drawer.setClickable(True)
+
+            s_scroll = ScrollView(ctx)
+            s_scroll.setVerticalScrollBarEnabled(False)
+            s_scroll.setPadding(_dp(12), top_bar_h + _dp(6), _dp(12), _dp(10))
+            s_scroll.setAlpha(0.0)
+            s_content = LinearLayout(ctx)
+            s_content.setOrientation(LinearLayout.VERTICAL)
+            s_scroll.addView(s_content, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            s_drawer.addView(s_scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
+
             tel_hdr = LinearLayout(ctx)
             tel_hdr.setOrientation(LinearLayout.VERTICAL)
-            tel_hdr.setBackgroundColor(_i32(hdr_col))
-            tel_hdr.setPadding(_dp(18), top_pad, _dp(16), _dp(10))
+            tel_bg = GradientDrawable()
+            tel_bg.setColor(_i32(hdr_col))
+            tel_bg.setCornerRadii([0.0, 0.0, 0.0, 0.0, r28, r28, r28, r28])
+            tel_hdr.setBackground(tel_bg)
+            tel_hdr.setPadding(_dp(18), _dp(8), _dp(16), _dp(10))
             tel_hdr.setClickable(True)
-
             row1 = LinearLayout(ctx)
             row1.setOrientation(LinearLayout.HORIZONTAL)
             row1.setGravity(Gravity.CENTER_VERTICAL)
@@ -901,95 +1491,271 @@ class YiwayTweaksPlugin(BasePlugin):
             top_tv.setSingleLine(True)
             top_tv.setEllipsize(TextUtils.TruncateAt.END)
             row1.addView(top_tv, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0))
-
             badge_tv = make_pill_badge(ctx, tr("tel_load_low"), alpha_color(_i32(0xFF66BB6A), 0x26), _i32(0xFF66BB6A))
             badge_tv.setClickable(True)
-
-            def _on_badge_tap(_v):
-                if self._select_mode or self._selected_ids:
-                    self._exit_multiselect()
-                else:
-                    self._open_telemetry_sheet()
-
-            badge_tv.setOnClickListener(make_click(_on_badge_tap))
+            badge_tv.setOnClickListener(make_click(lambda _v: self._open_telemetry_sheet()))
             row1.addView(badge_tv, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             tel_hdr.addView(row1, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-
             bot_tv = TextView(ctx)
-            bot_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.0)
+            bot_tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.8)
             bot_tv.setTextColor(text_secondary())
             bot_tv.setSingleLine(True)
             bot_tv.setEllipsize(TextUtils.TruncateAt.END)
-            lp_bt = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-            lp_bt.topMargin = _dp(3)
-            tel_hdr.addView(bot_tv, lp_bt)
+            tel_hdr.addView(bot_tv, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            s_drawer.addView(tel_hdr, LinearLayout.LayoutParams(MATCH_PARENT, tel_h))
+            s_drawer.setTranslationY(float(-self._settings_h))
+            shell.addView(s_drawer, FrameLayout.LayoutParams(MATCH_PARENT, settings_h, Gravity.TOP))
 
-            tel_hdr.setOnClickListener(make_click(lambda _v: self._open_telemetry_sheet()))
-            shell.addView(tel_hdr, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            # ---- Bottom Drawer: Action Dock (MorphTopDockDrawable) + Catalog ----
+            c_drawer = LinearLayout(ctx)
+            c_drawer.setOrientation(LinearLayout.VERTICAL)
+            dock_bg = m3.createMorphTopDockDrawable(int(_i32(hdr_col)), 28.0, -1.0)
+            c_drawer.setBackground(dock_bg)
+            c_drawer.setClickable(True)
 
-            # Smooth gradient transition into convex 28dp body container
-            shell.addView(m3.createGradientFade(ctx, int(_i32(hdr_col)), 10.0, True))
+            dock_area = LinearLayout(ctx)
+            dock_area.setOrientation(LinearLayout.VERTICAL)
+            dock_area.setPadding(_dp(16), overlap_px + _dp(2), _dp(14), _dp(10))
 
-            body_shell = LinearLayout(ctx)
-            body_shell.setOrientation(LinearLayout.VERTICAL)
-            r28 = _dpf(28.0)
-            bs_bg = GradientDrawable()
-            bs_bg.setColor(_i32(bg_col))
-            bs_bg.setCornerRadii([r28, r28, r28, r28, 0.0, 0.0, 0.0, 0.0])
-            body_shell.setBackground(bs_bg)
+            dock_normal = LinearLayout(ctx)
+            dock_normal.setOrientation(LinearLayout.HORIZONTAL)
+            dock_normal.setGravity(Gravity.CENTER_VERTICAL)
+            cat_ic = _make_tg_icon("msg_folders", text_primary(), 20)
+            lp_ci = LinearLayout.LayoutParams(_dp(20), _dp(20))
+            lp_ci.rightMargin = _dp(8)
+            dock_normal.addView(cat_ic, lp_ci)
+            cat_lbl = TextView(ctx)
+            cat_lbl.setText(tr("dock_catalog"))
+            cat_lbl.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.0)
+            cat_lbl.setTypeface(Typeface.DEFAULT_BOLD)
+            cat_lbl.setTextColor(text_primary())
+            dock_normal.addView(cat_lbl, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            cat_pill = make_pill_badge(ctx, "0", alpha_color(acc, 0x26), acc)
+            lp_cp = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+            lp_cp.leftMargin = _dp(8)
+            dock_normal.addView(cat_pill, lp_cp)
+            dock_normal.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1.0))
 
-            # Give listView generous top/bottom padding via pure Java (ZERO Python JNI on layout/scroll!)
-            nav_h_px = _dp(78)
-            want_top = _dp(6)
-            want_bot = nav_h_px + _dp(28)
-            lv.setClipToPadding(False)
-            m3.enforceListPadding(lv, want_top, want_bot)
+            def _make_icon_btn(res_name, on_tap):
+                wrap = FrameLayout(ctx)
+                bg_b = GradientDrawable()
+                bg_b.setColor(alpha_color(text_secondary(), 0x1E))
+                bg_b.setCornerRadius(_dpf(19.0))
+                wrap.setBackground(bg_b)
+                iv = _make_tg_icon(res_name, text_primary(), 20)
+                wrap.addView(iv, FrameLayout.LayoutParams(_dp(20), _dp(20), Gravity.CENTER))
+                wrap.setClickable(True)
+                apply_press_scale(self, wrap)
+                wrap.setOnClickListener(make_click(lambda _v: on_tap()))
+                lp_b = LinearLayout.LayoutParams(_dp(38), _dp(38))
+                lp_b.leftMargin = _dp(6)
+                dock_normal.addView(wrap, lp_b)
 
-            plugin_ref = self
+            _make_icon_btn("msg_search", self._toggle_search)
+            _make_icon_btn("msg_share", lambda: self._open_tweak_sheet("export", self._get_installed().get("export", {})) if "export" in self._get_installed() else self.show_toast(tr("empty_installed_title")))
+            dock_area.addView(dock_normal, LinearLayout.LayoutParams(MATCH_PARENT, _dp(44)))
+
+            dock_sel = LinearLayout(ctx)
+            dock_sel.setOrientation(LinearLayout.HORIZONTAL)
+            dock_sel.setGravity(Gravity.CENTER_VERTICAL)
+            dock_sel.setVisibility(View.GONE)
+            sel_cnt = TextView(ctx)
+            sel_cnt.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5)
+            sel_cnt.setTypeface(Typeface.DEFAULT_BOLD)
+            sel_cnt.setTextColor(text_primary())
+            sel_cnt.setSingleLine(True)
+            dock_sel.addView(sel_cnt, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0))
+            sel_cancel_btn = make_pill_button(self, ctx, tr("btn_cancel"), filled=False, on_tap=self._exit_multiselect)
+            dock_sel.addView(sel_cancel_btn, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            sel_all_btn = make_pill_button(self, ctx, tr("dock_select_all"), filled=False, on_tap=self._select_all_or_clear)
+            lp_sa = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+            lp_sa.leftMargin = _dp(5)
+            dock_sel.addView(sel_all_btn, lp_sa)
+            sel_del_btn = make_pill_button(self, ctx, tr("btn_uninstall"), filled=True, danger=True, on_tap=self._confirm_uninstall_selected)
+            lp_sd = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+            lp_sd.leftMargin = _dp(5)
+            dock_sel.addView(sel_del_btn, lp_sd)
+            dock_area.addView(dock_sel, LinearLayout.LayoutParams(MATCH_PARENT, _dp(44)))
+            c_drawer.addView(dock_area, LinearLayout.LayoutParams(MATCH_PARENT, dock_total_h))
+
+            cat_scroll = ScrollView(ctx)
+            cat_scroll.setVerticalScrollBarEnabled(False)
+            cat_bg_s = GradientDrawable()
+            cat_bg_s.setColor(_i32(bg_col))
+            cat_bg_s.setCornerRadii([r28, r28, r28, r28, 0.0, 0.0, 0.0, 0.0])
+            cat_scroll.setBackground(cat_bg_s)
+            cat_content = LinearLayout(ctx)
+            cat_content.setOrientation(LinearLayout.VERTICAL)
+            cat_content.setPadding(_dp(12), _dp(10), _dp(12), _dp(28))
+            cat_scroll.addView(cat_content, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
             class _RefreshCb(dynamic_proxy(ValueCallback)):
                 def onReceiveValue(inner_self, _val):
                     plugin_ref._refresh_catalog(notify=True, from_pull=True)
 
-            rcb = _RefreshCb()
-            _PROXY_KEEP.append(rcb)
-            elastic = m3.createElasticScrollShell(ctx, lv, bool(self._current_tab == 1), rcb)
-            m3.setElasticBottomInset(elastic, nav_h_px)
-            body_shell.addView(elastic, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
-            shell.addView(body_shell, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
+            cat_elastic = m3.createElasticScrollShell(ctx, cat_scroll, True, self._keep_shell(_RefreshCb()))
+            cat_elastic.setBackgroundColor(_i32(bg_col))
+            m3.setElasticBottomEnabled(cat_elastic, elastic_bot)
+            c_drawer.addView(cat_elastic, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
+            c_drawer.setTranslationY(float(self._cat_collapsed_y))
+            shell.addView(c_drawer, FrameLayout.LayoutParams(MATCH_PARENT, cat_h, Gravity.BOTTOM))
+
+            # ---- Floating live search bar right ABOVE Action Dock (smooth alpha + translationY) ----
+            search_bar = LinearLayout(ctx)
+            search_bar.setOrientation(LinearLayout.HORIZONTAL)
+            search_bar.setGravity(Gravity.CENTER_VERTICAL)
+            search_bar.setPadding(_dp(12), _dp(6), _dp(8), _dp(6))
+            sb_bg = GradientDrawable()
+            sb_bg.setColor(_i32(hdr_col))
+            sb_bg.setCornerRadius(_dpf(22.0))
+            search_bar.setBackground(sb_bg)
+            search_bar.setElevation(_dpf(6.0))
+            search_bar.setVisibility(View.GONE)
+            search_bar.setAlpha(0.0)
+            search_bar.setTranslationY(float(_dp(18)))
+
+            s_ic = _make_tg_icon("msg_search", text_secondary(), 18)
+            lp_si = LinearLayout.LayoutParams(_dp(18), _dp(18))
+            lp_si.rightMargin = _dp(8)
+            search_bar.addView(s_ic, lp_si)
+
+            search_in = EditText(ctx)
+            search_in.setHint(tr("dock_search_hint"))
+            search_in.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.0)
+            search_in.setTextColor(text_primary())
+            search_in.setHintTextColor(text_secondary())
+            search_in.setSingleLine(True)
+            search_in.setBackgroundColor(Color.TRANSPARENT)
+            search_in.setPadding(0, _dp(6), 0, _dp(6))
+            search_bar.addView(search_in, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0))
+
+            s_close = FrameLayout(ctx)
+            s_close.addView(_make_tg_icon("msg_close", text_secondary(), 18), FrameLayout.LayoutParams(_dp(18), _dp(18), Gravity.CENTER))
+            s_close.setClickable(True)
+            s_close.setOnClickListener(make_click(lambda _v: self._toggle_search()))
+            search_bar.addView(s_close, LinearLayout.LayoutParams(_dp(34), _dp(34)))
+
+            class _SearchWatcher(dynamic_proxy(TextWatcher)):
+                def beforeTextChanged(inner_self, s, st, cnt, aft):
+                    pass
+
+                def onTextChanged(inner_self, s, st, bef, cnt):
+                    plugin_ref._search_query = str(s or "")
+                    plugin_ref._reload_ui()
+                    if plugin_ref._catalog_open:
+                        plugin_ref._rebuild_catalog_drawer_content()
+
+                def afterTextChanged(inner_self, s):
+                    pass
+
+            search_in.addTextChangedListener(self._keep_shell(_SearchWatcher()))
+            lp_sbar = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM)
+            lp_sbar.leftMargin = _dp(12)
+            lp_sbar.rightMargin = _dp(12)
+            lp_sbar.bottomMargin = dock_body_h + _dp(10)
+            shell.addView(search_bar, lp_sbar)
+
+            # ---- Drag handlers (0 requestLayout during move!) ----
+            def _make_drag(is_top):
+                def _on_dy(dy):
+                    dy = float(dy)
+                    if is_top:
+                        base = 0.0 if self._settings_open else float(-self._settings_h)
+                        ny = max(float(-self._settings_h), min(0.0, base + dy))
+                        s_drawer.setTranslationY(ny)
+                        p = 1.0 - (abs(ny) / float(max(1, self._settings_h)))
+                        s_scroll.setAlpha(p)
+                        scrim.setVisibility(View.VISIBLE)
+                        scrim.setAlpha(p)
+                    else:
+                        base = 0.0 if self._catalog_open else float(self._cat_collapsed_y)
+                        ny = max(0.0, min(float(self._cat_collapsed_y), base + dy))
+                        c_drawer.setTranslationY(ny)
+                        p = 1.0 - (ny / float(max(1, self._cat_collapsed_y)))
+                        m3.setMorphTopDockMode(dock_bg, -1.0 + 2.0 * p)
+                        scrim.setVisibility(View.VISIBLE)
+                        scrim.setAlpha(p)
+
+                def _on_rel(vel_y):
+                    vy = float(vel_y)
+                    if is_top:
+                        p = 1.0 - (abs(float(s_drawer.getTranslationY())) / float(max(1, self._settings_h)))
+                        open_now = (vy > 450.0) or (vy >= -450.0 and p >= 0.45)
+                        self._set_settings_open(open_now)
+                    else:
+                        p = 1.0 - (float(c_drawer.getTranslationY()) / float(max(1, self._cat_collapsed_y)))
+                        open_now = (vy < -450.0) or (vy <= 450.0 and p >= 0.45)
+                        self._set_catalog_open(open_now)
+
+                class _DyCb(dynamic_proxy(ValueCallback)):
+                    def onReceiveValue(inner_self, v):
+                        _on_dy(v)
+
+                class _RelCb(dynamic_proxy(ValueCallback)):
+                    def onReceiveValue(inner_self, v):
+                        _on_rel(v)
+
+                class _TapRun(dynamic_proxy(JRunnable)):
+                    def run(inner_self):
+                        if is_top:
+                            self._set_settings_open(not self._settings_open)
+                        else:
+                            if not (self._select_mode or self._selected_ids):
+                                self._set_catalog_open(not self._catalog_open)
+
+                return (
+                    self._keep_shell(_DyCb()),
+                    self._keep_shell(_RelCb()),
+                    self._keep_shell(_TapRun()),
+                )
+
+            td_dy, td_rel, td_tap = _make_drag(True)
+            m3.createDualDrawerHandleTouchTarget(tel_hdr, td_dy, td_rel, td_tap)
+            cd_dy, cd_rel, cd_tap = _make_drag(False)
+            m3.createDualDrawerHandleTouchTarget(dock_area, cd_dy, cd_rel, cd_tap)
 
             root.addView(shell, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-
-            # Pinned M3 Expressive Bottom Navigation Bar with CONVEX 28dp TOP corners
-            class _NavCb(dynamic_proxy(ValueCallback)):
-                def onReceiveValue(inner_self, idx):
-                    plugin_ref._switch_tab(int(idx))
-
-            ncb = _NavCb()
-            _PROXY_KEEP.append(ncb)
-            lbls = jarray(jclass("java.lang.String"))([tr("tab_installed"), tr("tab_catalog"), tr("tab_settings")])
-            glyphs = jarray(jclass("java.lang.String"))(["▦", "◈", "⚙"])
-            bnav = m3.createBottomNavBar(ctx, lbls, glyphs, int(self._current_tab), ncb)
-            bnav_lp = FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM)
-            root.addView(bnav, bnav_lp)
-
             try:
                 ab.bringToFront()
-            except Exception:
-                pass
-            try:
-                bnav.bringToFront()
             except Exception:
                 pass
 
             self._shell_attached = True
             self._active_elastic = elastic
-            self._active_bnav = bnav
             self._active_list = lv
+            self._settings_drawer = s_drawer
+            self._settings_content = s_content
+            self._catalog_drawer = c_drawer
+            self._catalog_dock_bg = dock_bg
+            self._catalog_content = cat_content
+            self._catalog_elastic = cat_elastic
+            self._scrim_view = scrim
+            self._dock_normal_row = dock_normal
+            self._dock_sel_row = dock_sel
+            self._dock_cat_pill = cat_pill
+            self._dock_sel_count = sel_cnt
+            self._dock_sel_all_btn = sel_all_btn
+            self._search_bar = search_bar
+            self._search_input = search_in
             self._tel_refs = {"top": top_tv, "bot": bot_tv, "badge": badge_tv}
+
+            self._build_settings_drawer_content(ctx)
             self._update_telemetry_views()
+            self._update_dock_state()
             self._start_tel_ticker()
-            # Ensure settings list drops inline header/nav rows now that pinned shell is active
+            self._maybe_auto_check_catalog()
+
+            class _ShellAttachListener(dynamic_proxy(View.OnAttachStateChangeListener)):
+                def onViewAttachedToWindow(inner_self, _v):
+                    pass
+
+                def onViewDetachedFromWindow(inner_self, _v):
+                    plugin_ref._stop_tel_ticker()
+                    plugin_ref._tel_refs = {}
+                    plugin_ref._shell_proxies.clear()
+                    plugin_ref._shell_attached = False
+
+            shell.addOnAttachStateChangeListener(self._keep_shell(_ShellAttachListener()))
             run_on_ui_thread(self._reload_ui_sync)
         except Exception as e:
             self._shell_attached = False
@@ -1006,14 +1772,13 @@ class YiwayTweaksPlugin(BasePlugin):
             tab_map = {"installed": 0, "0": 0, "catalog": 1, "1": 1, "settings": 2, "2": 2}
             if tab_raw in tab_map:
                 self._current_tab = tab_map[tab_raw]
-                if self._active_bnav is not None:
-                    m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
-                    if m3 is not None:
-                        m3.setBottomNavSelected(self._active_bnav, int(self._current_tab))
-                if self._active_elastic is not None:
-                    m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
-                    if m3 is not None:
-                        m3.setElasticTopEnabled(self._active_elastic, bool(self._current_tab == 1))
+                if self._shell_attached:
+                    if self._current_tab == 1:
+                        self._set_catalog_open(True)
+                    elif self._current_tab == 2:
+                        self._set_settings_open(True)
+                    else:
+                        self._close_drawers()
 
             # Ensure ylwayTweaks settings fragment is open
             frag = get_last_fragment()
@@ -1036,7 +1801,7 @@ class YiwayTweaksPlugin(BasePlugin):
             def _after_open():
                 self._reload_ui_sync()
                 if tweak_id:
-                    installed = load_installed(self.config.get_store_dir())
+                    installed = self._get_installed()
                     meta = installed.get(tweak_id)
                     if meta and tweak_id in self._loaded_mods:
                         self._open_tweak_sheet(tweak_id, meta)
@@ -1056,7 +1821,13 @@ class YiwayTweaksPlugin(BasePlugin):
                     o, r, _ = self._gh_coords()
                     self._open_url(f"https://github.com/{o}/{r}")
 
-            Handler(Looper.getMainLooper()).postDelayed(_after_open, 350 if not already_open else 60)
+            class _AfterOpenRun(dynamic_proxy(JRunnable)):
+                def run(inner_self):
+                    _after_open()
+
+            after_r = _AfterOpenRun()
+            _keep(after_r)
+            Handler(Looper.getMainLooper()).postDelayed(after_r, 350 if not already_open else 60)
         except Exception as e:
             log(f"[ylwayTweaks] handle_internal_deeplink err: {e}")
 
@@ -1083,16 +1854,16 @@ class YiwayTweaksPlugin(BasePlugin):
         self._reload_ui()
 
     def _select_all_or_clear(self):
-        installed = load_installed(self.config.get_store_dir())
+        installed = self._get_installed()
         if not installed:
             return
+        self._select_mode = True
         if len(self._selected_ids) >= len(installed):
-            self._exit_multiselect()
+            self._selected_ids.clear()
         else:
-            self._select_mode = True
             self._selected_ids = set(installed.keys())
-            self._update_telemetry_views()
-            self._reload_ui()
+        self._update_telemetry_views()
+        self._reload_ui()
 
     def _confirm_uninstall_selected(self):
         ids = list(self._selected_ids)
@@ -1114,8 +1885,9 @@ class YiwayTweaksPlugin(BasePlugin):
                     removed += 1
                 except Exception as e:
                     log(f"[ylwayTweaks] bulk remove {tid} err: {e}")
+            self._installed_cache = None
             self._exit_multiselect()
-            BulletinHelper.show_success(tr("tweak_removed", name=f"{removed} tweaks"), get_last_fragment())
+            self.show_toast(tr("tweak_removed", name=f"{removed} tweaks"))
 
         nt = self.get_java_class("com.ylway.tweaks.YiwayNativeTweaks")
         if nt is not None:
@@ -1126,7 +1898,7 @@ class YiwayTweaksPlugin(BasePlugin):
                     run_on_ui_thread(_do)
 
             r = _Run()
-            _PROXY_KEEP.append(r)
+            _keep(r)
             nt.showConfirmDialog(
                 act,
                 tr("confirm_remove_multi_title", n=len(ids)),
@@ -1224,18 +1996,20 @@ class YiwayTweaksPlugin(BasePlugin):
         store_dir = self.config.get_store_dir()
 
         def _finish_spinner():
-            if self._active_elastic is not None:
-                m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
-                if m3 is not None:
-                    try:
-                        m3.finishElasticRefresh(self._active_elastic)
-                    except Exception:
-                        pass
+            m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+            if m3 is not None:
+                for el in (self._catalog_elastic, self._active_elastic):
+                    if el is not None:
+                        try:
+                            m3.finishElasticRefresh(el)
+                        except Exception:
+                            pass
 
         def _bg():
             try:
                 cat = fetch_catalog(store_dir, o, r, b)
                 self._catalog_cache = cat
+                self.config.set("cat_last_check_ts", int(time.time()))
                 n = len(cat.get("tweaks") or [])
                 upd = check_updates_summary(store_dir, cat)
                 if notify:
@@ -1243,11 +2017,14 @@ class YiwayTweaksPlugin(BasePlugin):
                         msg = tr("gh_update_found", n=upd["total_updates"])
                     else:
                         msg = tr("catalog_updated", n=n)
-                    run_on_ui_thread(lambda: BulletinHelper.show_success(msg, get_last_fragment()))
+                    self.show_toast(msg)
                 self._reload_ui()
+                if self._catalog_open:
+                    run_on_ui_thread(self._rebuild_catalog_drawer_content)
+                run_on_ui_thread(self._update_dock_state)
             except Exception as e:
                 if notify:
-                    run_on_ui_thread(lambda: BulletinHelper.show_error(tr("gh_err", err=str(e)[:60]), get_last_fragment()))
+                    self.show_toast(tr("gh_err", err=str(e)[:60]), is_error=True)
             finally:
                 self._catalog_fetching = False
                 run_on_ui_thread(_finish_spinner)
@@ -1273,13 +2050,16 @@ class YiwayTweaksPlugin(BasePlugin):
                 name = self._tweak_title(meta)
                 ver = meta["version"]
                 msg = tr("tweak_updated", name=name, ver=ver) if is_update else tr("tweak_installed", name=name, ver=ver)
-                run_on_ui_thread(lambda: BulletinHelper.show_success(msg, get_last_fragment()))
+                self.show_toast(msg)
             except Exception as e:
                 log(f"[ylwayTweaks] install {tid} err: {e}\n{traceback.format_exc()}")
-                run_on_ui_thread(lambda: BulletinHelper.show_error(tr("tweak_err", name=tid, err=str(e)[:60]), get_last_fragment()))
+                self.show_toast(tr("tweak_err", name=tid, err=str(e)[:60]), is_error=True)
             finally:
                 self._busy_ids.discard(tid)
                 self._reload_ui()
+                if self._catalog_open:
+                    run_on_ui_thread(self._rebuild_catalog_drawer_content)
+                run_on_ui_thread(self._update_dock_state)
 
         threading.Thread(target=_bg, daemon=True).start()
 
@@ -1296,10 +2076,13 @@ class YiwayTweaksPlugin(BasePlugin):
                 uninstall_tweak(self.config.get_store_dir(), tid)
                 self._installed_cache = None
                 self._module_errors.pop(tid, None)
-                BulletinHelper.show_success(tr("tweak_removed", name=name), get_last_fragment())
+                self.show_toast(tr("tweak_removed", name=name))
                 self._reload_ui()
+                if self._catalog_open:
+                    run_on_ui_thread(self._rebuild_catalog_drawer_content)
+                run_on_ui_thread(self._update_dock_state)
             except Exception as e:
-                BulletinHelper.show_error(str(e), get_last_fragment())
+                self.show_toast(str(e), is_error=True)
 
         nt = self.get_java_class("com.ylway.tweaks.YiwayNativeTweaks")
         if nt is not None:
@@ -1310,7 +2093,7 @@ class YiwayTweaksPlugin(BasePlugin):
                     run_on_ui_thread(_do)
 
             r = _Run()
-            _PROXY_KEEP.append(r)
+            _keep(r)
             nt.showConfirmDialog(
                 act, tr("confirm_remove_title", name=name), tr("confirm_remove_msg", name=name),
                 tr("btn_uninstall"), tr("cancel"), True, r,
@@ -1444,9 +2227,9 @@ class YiwayTweaksPlugin(BasePlugin):
                     nt.shareFile(act, out, "application/json", fname)
                 except Exception:
                     pass
-            BulletinHelper.show_success(tr("backup_created", path=fname), frag)
+            self.show_toast(tr("backup_created", path=fname))
         except Exception as e:
-            BulletinHelper.show_error(str(e), get_last_fragment())
+            self.show_toast(str(e), is_error=True)
 
     def _restore_settings(self):
         frag = get_last_fragment()
@@ -1466,17 +2249,20 @@ class YiwayTweaksPlugin(BasePlugin):
                     data = json.loads(raw)
                     n = self.config.load_all(data)
                     self._sync_lang()
-                    run_on_ui_thread(lambda: BulletinHelper.show_success(tr("backup_restored", n=n, path=os.path.basename(p)), get_last_fragment()))
+                    self.show_toast(tr("backup_restored", n=n, path=os.path.basename(p)))
                     self._reload_ui()
+                    if self._catalog_open:
+                        run_on_ui_thread(self._rebuild_catalog_drawer_content)
+                    run_on_ui_thread(self._update_dock_state)
                 except Exception as e:
-                    run_on_ui_thread(lambda: BulletinHelper.show_error(str(e), get_last_fragment()))
+                    self.show_toast(str(e), is_error=True)
 
             class _Cb(dynamic_proxy(ValueCallback)):
                 def onReceiveValue(inner_self, val):
                     _on_picked(val)
 
             cb = _Cb()
-            _PROXY_KEEP.append(cb)
+            _keep(cb)
             dst = os.path.join(self.config.get_data_dir(), "picked_restore.json")
             # Use */* because many Android file managers gray out application/json!
             if bool(nt.openSystemFilePicker(act, "*/*", dst, cb)):
@@ -1488,7 +2274,7 @@ class YiwayTweaksPlugin(BasePlugin):
             reverse=True,
         )
         if not files:
-            BulletinHelper.show_info(tr("backup_none"), frag)
+            self.show_toast(tr("backup_none"))
             return
         if nt is not None:
             from android.webkit import ValueCallback
@@ -1501,13 +2287,16 @@ class YiwayTweaksPlugin(BasePlugin):
                             data = json.load(f)
                         n = self.config.load_all(data)
                         self._sync_lang()
-                        BulletinHelper.show_success(tr("backup_restored", n=n, path=os.path.basename(fp)), get_last_fragment())
+                        self.show_toast(tr("backup_restored", n=n, path=os.path.basename(fp)))
                         self._reload_ui()
+                        if self._catalog_open:
+                            run_on_ui_thread(self._rebuild_catalog_drawer_content)
+                        run_on_ui_thread(self._update_dock_state)
                     except Exception as e:
-                        BulletinHelper.show_error(str(e), get_last_fragment())
+                        self.show_toast(str(e), is_error=True)
 
             pcb = _PickCb()
-            _PROXY_KEEP.append(pcb)
+            _keep(pcb)
             nt.showPickerDialog(act, tr("btn_restore"), jarray(jclass("java.lang.String"))(files), tr("cancel"), pcb)
 
     def _reset_settings(self):
@@ -1519,7 +2308,7 @@ class YiwayTweaksPlugin(BasePlugin):
         def _do():
             self.config.reset_all()
             self._sync_lang()
-            BulletinHelper.show_success(tr("reset_done"), get_last_fragment())
+            self.show_toast(tr("reset_done"))
             self._reload_ui()
 
         nt = self.get_java_class("com.ylway.tweaks.YiwayNativeTweaks")
@@ -1531,49 +2320,27 @@ class YiwayTweaksPlugin(BasePlugin):
                     run_on_ui_thread(_do)
 
             r = _Run()
-            _PROXY_KEEP.append(r)
+            _keep(r)
             nt.showConfirmDialog(act, tr("btn_reset"), tr("reset_confirm"), tr("ok"), tr("cancel"), True, r)
         else:
             _do()
 
     def _switch_tab(self, idx: int):
         idx = int(idx)
-        if idx == self._current_tab:
-            return
-        direction = 1 if idx > self._current_tab else -1
         self._current_tab = idx
         if idx != 0 and (self._select_mode or self._selected_ids):
             self._select_mode = False
             self._selected_ids.clear()
-        m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
-        if m3 is not None:
-            if self._active_bnav is not None:
-                try:
-                    m3.setBottomNavSelected(self._active_bnav, idx)
-                except Exception:
-                    pass
-            if self._active_elastic is not None:
-                try:
-                    m3.setElasticTopEnabled(self._active_elastic, bool(idx == 1))
-                except Exception:
-                    pass
-        if idx == 1 and not load_cached_catalog(self.config.get_store_dir()).get("tweaks"):
-            self._refresh_catalog(notify=False)
+        if self._shell_attached:
+            if idx == 1:
+                if not load_cached_catalog(self.config.get_store_dir()).get("tweaks"):
+                    self._refresh_catalog(notify=False)
+                self._set_catalog_open(True)
+            elif idx == 2:
+                self._set_settings_open(True)
+            else:
+                self._close_drawers()
         self._update_telemetry_views()
-        self._reload_ui()
-        # Smooth M3 Expressive slide + fade transition when switching tabs!
-        try:
-            lv = self._active_list
-            if lv is None:
-                frag = get_last_fragment()
-                lv = frag.getListView() if (frag is not None and hasattr(frag, "getListView")) else None
-            if lv is not None:
-                lv.animate().cancel()
-                lv.setAlpha(0.35)
-                lv.setTranslationX(_dp(18 * direction))
-                lv.animate().alpha(1.0).translationX(0.0).setDuration(240).start()
-        except Exception:
-            pass
 
     def _make_installed_card(self, tid: str, meta: dict, cat_map: dict, pos: int, total: int):
         is_sel_mode = self._select_mode or bool(self._selected_ids)
@@ -1586,7 +2353,9 @@ class YiwayTweaksPlugin(BasePlugin):
             card = LinearLayout(ctx)
             card.setOrientation(LinearLayout.HORIZONTAL)
             card.setGravity(Gravity.CENTER_VERTICAL)
-            card.setPadding(_dp(16), _dp(13), _dp(14), _dp(13))
+            compact = self.config.get_bool("ui_compact_cards", False)
+            vp = _dp(9 if compact else 13)
+            card.setPadding(_dp(16), vp, _dp(14), vp)
             card.setClickable(True)
             card.setLongClickable(True)
             apply_card_shape(self, card, pos, total, ripple=True)
@@ -1597,9 +2366,8 @@ class YiwayTweaksPlugin(BasePlugin):
                     rt = r_o if pos <= 0 else r_i
                     rb = r_o if (total <= 1 or pos >= total - 1) else r_i
                     sel_bg = GradientDrawable()
-                    sel_bg.setColor(alpha_color(accent_color(), 0x26))
+                    sel_bg.setColor(alpha_color(accent_color(), 0x2E))
                     sel_bg.setCornerRadii([rt, rt, rt, rt, rb, rb, rb, rb])
-                    sel_bg.setStroke(_dp(1.2), accent_color())
                     card.setBackground(sel_bg)
                 except Exception:
                     pass
@@ -1643,15 +2411,16 @@ class YiwayTweaksPlugin(BasePlugin):
 
             col.addView(trow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-            dv = TextView(ctx)
-            dv.setText(self._tweak_desc(meta))
-            dv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.4)
-            dv.setTextColor(text_secondary())
-            dv.setMaxLines(2)
-            dv.setEllipsize(TextUtils.TruncateAt.END)
-            lp_d = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-            lp_d.topMargin = _dp(2.5)
-            col.addView(dv, lp_d)
+            if not compact:
+                dv = TextView(ctx)
+                dv.setText(self._tweak_desc(meta))
+                dv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.4)
+                dv.setTextColor(text_secondary())
+                dv.setMaxLines(2)
+                dv.setEllipsize(TextUtils.TruncateAt.END)
+                lp_d = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+                lp_d.topMargin = _dp(2.5)
+                col.addView(dv, lp_d)
 
             cat_entry = cat_map.get(tid)
             if cat_entry and is_newer_version(str(cat_entry.get("version", "0")), ver):
@@ -1672,8 +2441,6 @@ class YiwayTweaksPlugin(BasePlugin):
             card.addView(col, lp_c)
 
             if is_sel_mode:
-                cb = make_morph_checkbox(self, ctx, is_selected, lambda _v, t=tid: self._toggle_select(t))
-                card.addView(cb)
                 card.setOnClickListener(make_click(lambda _v, t=tid: self._toggle_select(t)))
             else:
                 enabled = self.config.get_bool(pair[0].ENABLED_KEY, True) if pair else False
@@ -1691,7 +2458,7 @@ class YiwayTweaksPlugin(BasePlugin):
                     return True
 
             lc = _LongSel()
-            _PROXY_KEEP.append(lc)
+            _keep(lc)
             card.setOnLongClickListener(lc)
             outer.addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             outer.setLayoutParams(LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -1713,7 +2480,9 @@ class YiwayTweaksPlugin(BasePlugin):
             card = LinearLayout(ctx)
             card.setOrientation(LinearLayout.HORIZONTAL)
             card.setGravity(Gravity.CENTER_VERTICAL)
-            card.setPadding(_dp(16), _dp(13), _dp(14), _dp(13))
+            compact = self.config.get_bool("ui_compact_cards", False)
+            vp = _dp(9 if compact else 13)
+            card.setPadding(_dp(16), vp, _dp(14), vp)
             apply_card_shape(self, card, pos, total, ripple=False)
 
             col = LinearLayout(ctx)
@@ -1811,7 +2580,6 @@ class YiwayTweaksPlugin(BasePlugin):
 
     def create_settings(self):
         self._sync_lang()
-        store_dir = self.config.get_store_dir()
         installed = self._get_installed()
         cat = self._get_catalog()
         cat_tweaks = cat.get("tweaks") or []
@@ -1823,102 +2591,37 @@ class YiwayTweaksPlugin(BasePlugin):
         )
 
         items = []
-        if not self._shell_attached:
+        if not self._shell_attached and not self._header_hook_ok:
             items.append(make_hero_header(
                 self, PLUGIN_VERSION, len(installed), active_n,
-                on_menu_fallback=(None if self._header_hook_ok else self._show_overflow_menu),
-            ))
-            items.append(make_nav_bar(
-                self,
-                [tr("tab_installed"), tr("tab_catalog"), tr("tab_settings")],
-                self._current_tab,
-                self._switch_tab,
+                on_menu_fallback=self._show_overflow_menu,
             ))
 
-        # ---- TAB 0: INSTALLED ----
-        if self._current_tab == 0:
-            if not installed:
-                items.append(self._make_action_card(
-                    tr("empty_installed_title"),
-                    tr("empty_installed_desc"),
-                    lambda: self._switch_tab(1),
-                    0, 1, accent=True, badge=tr("btn_open_catalog"),
-                ))
-            else:
-                for sec_id, sec_key in (("bg", "sec_bg"), ("ui", "sec_ui"), ("tools", "sec_tools")):
-                    group = [(t, m) for t, m in installed.items() if m.get("section", "tools") == sec_id]
-                    if not group:
-                        continue
-                    items.append(make_section_header(tr(sec_key)))
-                    n = len(group)
-                    for i, (t, m) in enumerate(group):
-                        items.append(self._make_installed_card(t, m, cat_map, i, n))
-
-        # ---- TAB 1: CATALOG ----
-        elif self._current_tab == 1:
-            upd = check_updates_summary(store_dir, cat) if cat else {"loader_has_update": False}
-            if upd.get("loader_has_update"):
-                rv = upd["loader_remote"]
-                items.append(self._make_action_card(
-                    tr("loader_update_title", ver=rv),
-                    tr("loader_update_desc", cur=PLUGIN_VERSION),
-                    lambda u=upd["loader_url"]: self._open_url(u),
-                    0, 1, accent=True, badge=f"v{rv}",
-                ))
-            if not cat_tweaks:
-                items.append(self._make_action_card(
-                    tr("catalog_loading") if self._catalog_fetching else tr("catalog_empty"),
-                    "",
-                    lambda: self._refresh_catalog(notify=True),
-                    0, 1,
-                ))
-            else:
-                for sec_id, sec_key in (("bg", "sec_bg"), ("ui", "sec_ui"), ("tools", "sec_tools")):
-                    group = [e for e in cat_tweaks if e.get("section", "tools") == sec_id]
-                    if not group:
-                        continue
-                    items.append(make_section_header(tr(sec_key)))
-                    n = len(group)
-                    for i, e in enumerate(group):
-                        items.append(self._make_catalog_card(e, installed, i, n))
-
-        # ---- TAB 2: SETTINGS ----
+        # Main listView ALWAYS renders Installed tweaks (Catalog & Settings live in opposing drawers!)
+        filtered = {t: m for t, m in installed.items() if self._matches_search(m)}
+        if not installed:
+            items.append(self._make_action_card(
+                tr("empty_installed_title"),
+                tr("empty_installed_desc"),
+                lambda: self._switch_tab(1),
+                0, 1, accent=True, badge=tr("btn_open_catalog"),
+            ))
+        elif not filtered:
+            items.append(self._make_action_card(
+                tr("catalog_empty"),
+                self._search_query,
+                self._toggle_search,
+                0, 1,
+            ))
         else:
-            o, r, b = self._gh_coords()
-            items.append(make_section_header(tr("set_lang_group")))
-            items.append(self._make_action_card(
-                tr("set_lang_title"),
-                "System (Русский)" if get_lang_mode() == "sys" else "English",
-                self._toggle_language,
-                0, 1, badge=("RU" if get_lang() == "ru" else "EN"),
-            ))
-            items.append(make_section_header(tr("set_store_group")))
-            items.append(self._make_action_card(
-                tr("set_check_all"), f"{o}/{r} ({b})",
-                lambda: self._refresh_catalog(notify=True), 0, 2, accent=True,
-            ))
-            items.append(self._make_action_card(
-                tr("menu_open_github"), f"https://github.com/{o}/{r}",
-                lambda: self._open_url(f"https://github.com/{o}/{r}"), 1, 2,
-            ))
-            items.append(make_section_header(tr("set_backup_group")))
-            items.append(self._make_action_card(
-                tr("btn_backup"), "Save settings & installed list (JSON)",
-                self._backup_settings, 0, 2,
-            ))
-            items.append(self._make_action_card(
-                tr("btn_restore"), "Restore saved backup (JSON)",
-                self._restore_settings, 1, 2,
-            ))
-            items.append(make_section_header(tr("set_danger_group")))
-            items.append(self._make_action_card(
-                tr("menu_status"), tr("status_sub"),
-                self._open_status_sheet, 0, 2,
-            ))
-            items.append(self._make_action_card(
-                tr("btn_reset"), "",
-                self._reset_settings, 1, 2, danger=True,
-            ))
+            for sec_id, sec_key in (("bg", "sec_bg"), ("ui", "sec_ui"), ("tools", "sec_tools")):
+                group = [(t, m) for t, m in filtered.items() if m.get("section", "tools") == sec_id]
+                if not group:
+                    continue
+                items.append(make_section_header(tr(sec_key)))
+                n = len(group)
+                for i, (t, m) in enumerate(group):
+                    items.append(self._make_installed_card(t, m, cat_map, i, n))
 
         return items
 

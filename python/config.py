@@ -5,7 +5,7 @@ import os
 import time
 
 PLUGIN_ID = "ylwayTweaks"
-PLUGIN_VERSION = "0.3"
+PLUGIN_VERSION = "0.4"
 DEFAULT_GH_OWNER = "ver4y7"
 DEFAULT_GH_REPO = "ylwayTweaks"
 DEFAULT_GH_BRANCH = "main"
@@ -39,6 +39,13 @@ def is_newer_version(remote: str, local: str) -> bool:
 DEFAULTS = {
     # Loader & UI language: "en" (default English) or "sys" (system/exteraGram language, e.g. Russian)
     "ui_lang_mode": "en",
+    "ui_anim_mode": 0,               # 0=Expressive, 1=Fast, 2=Minimal
+    "ui_elastic_end": True,
+    "ui_compact_cards": False,
+    "ui_toast_overlay": True,
+    "cat_auto_check": True,
+    "cat_last_check_ts": 0,
+    "ui_debug_logs": False,
     "gh_owner": DEFAULT_GH_OWNER,
     "gh_repo": DEFAULT_GH_REPO,
     "gh_branch": DEFAULT_GH_BRANCH,

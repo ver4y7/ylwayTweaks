@@ -10,12 +10,14 @@ from android_utils import log, run_on_ui_thread
 from base_plugin import MenuItemData, MenuItemType, MethodHook
 from client_utils import get_last_fragment
 from hook_utils import find_class
-from org.telegram.messenger import AndroidUtilities
-from org.telegram.ui.ActionBar import Theme
+from java import dynamic_proxy, jclass
+from java.lang import Class as JClass, Long as JLong
+from org.telegram.messenger import AndroidUtilities, MessagesController, NotificationCenter, UserConfig
+from org.telegram.ui.ActionBar import AlertDialog, Theme
 from ui.alert import AlertDialogBuilder
 from ui.bulletin import BulletinHelper
 
-from ..i18n import get_lang, tr
+from ylway_pkg.i18n import get_lang, tr
 
 MOD_ID = "local_name"
 ENABLED_KEY = "mod_local_name_enabled"
@@ -104,12 +106,26 @@ class _GetChatHook(MethodHook):
 def _ensure_hooks(ctx):
     if _hooks or (not _users_cache and not _chats_cache):
         return
-    mc = find_class("org.telegram.messenger.MessagesController")
-    if mc:
-        for mn, hk in (("getUser", _GetUserHook(ctx)), ("getChat", _GetChatHook(ctx))):
-            r = ctx.plugin.hook_all_methods(mc, mn, hk)
-            if r:
-                _hooks.extend(r if isinstance(r, (list, tuple, set)) else [r])
+    try:
+        mc = JClass.forName("org.telegram.messenger.MessagesController")
+        if mc is not None:
+            uh = _GetUserHook(ctx)
+            ch = _GetChatHook(ctx)
+            for m in mc.getDeclaredMethods():
+                nm = str(m.getName())
+                if nm == "getUser" and len(m.getParameterTypes()) == 1:
+                    m.setAccessible(True)
+                    h = ctx.plugin.hook_method(m, uh)
+                    if h is not None:
+                        _hooks.append(h)
+                elif nm == "getChat" and len(m.getParameterTypes()) == 1:
+                    m.setAccessible(True)
+                    h = ctx.plugin.hook_method(m, ch)
+                    if h is not None:
+                        _hooks.append(h)
+            log(f"[ylwayTweaks:local_name] hooks installed ({len(_hooks)})")
+    except Exception as e:
+        log(f"[ylwayTweaks:local_name] hook warn: {e}")
 
 
 def _remove_hooks(ctx):
@@ -121,15 +137,111 @@ def _remove_hooks(ctx):
     _hooks.clear()
 
 
+def _mc():
+    return MessagesController.getInstance(int(UserConfig.selectedAccount))
+
+
+def _resolve_peer(context, frag):
+    user = None
+    chat = None
+    mc = _mc()
+
+    if isinstance(context, dict):
+        user = context.get("user")
+        chat = context.get("chat")
+        if user is None and chat is None:
+            for uk in ("userId", "user_id"):
+                val = context.get(uk)
+                if val:
+                    try:
+                        user = mc.getUser(JLong(int(val)))
+                    except Exception:
+                        pass
+                    if user is not None:
+                        break
+        if user is None and chat is None:
+            for ck in ("chatId", "chat_id"):
+                val = context.get(ck)
+                if val:
+                    try:
+                        chat = mc.getChat(JLong(abs(int(val))))
+                    except Exception:
+                        pass
+                    if chat is not None:
+                        break
+        if user is None and chat is None:
+            for dk in ("dialogId", "dialog_id"):
+                val = context.get(dk)
+                if val:
+                    try:
+                        did = int(val)
+                        if did > 0:
+                            user = mc.getUser(JLong(did))
+                        elif did < 0:
+                            chat = mc.getChat(JLong(abs(did)))
+                    except Exception:
+                        pass
+                    if user is not None or chat is not None:
+                        break
+
+    if user is None and chat is None and frag is not None:
+        for getter in ("getCurrentUser",):
+            if hasattr(frag, getter):
+                try:
+                    user = getattr(frag, getter)()
+                except Exception:
+                    pass
+        if user is None and hasattr(frag, "getCurrentChat"):
+            try:
+                chat = frag.getCurrentChat()
+            except Exception:
+                pass
+        if user is None and chat is None and hasattr(frag, "getUserId"):
+            try:
+                uid = int(frag.getUserId())
+                if uid > 0:
+                    user = mc.getUser(JLong(uid))
+            except Exception:
+                pass
+        if user is None and chat is None and hasattr(frag, "getChatId"):
+            try:
+                cid = int(frag.getChatId())
+                if cid > 0:
+                    chat = mc.getChat(JLong(cid))
+            except Exception:
+                pass
+        if user is None and chat is None and hasattr(frag, "getDialogId"):
+            try:
+                did = int(frag.getDialogId())
+                if did > 0:
+                    user = mc.getUser(JLong(did))
+                elif did < 0:
+                    chat = mc.getChat(JLong(abs(did)))
+            except Exception:
+                pass
+    return user, chat
+
+
+def _notify_ui(ctx=None):
+    try:
+        acc = int(UserConfig.selectedAccount)
+        mask = int(MessagesController.UPDATE_MASK_NAME | MessagesController.UPDATE_MASK_ALL)
+        bridge = ctx.get_java_class("com.ylway.tweaks.YiwayDexBridge") if ctx is not None else None
+        if bridge is not None:
+            bridge.postUpdateInterfaces(acc, mask)
+    except Exception as e:
+        log(f"[ylwayTweaks:local_name] notify ui warn: {e}")
+
+
 def _open_editor(ctx, context):
     _load_cache(ctx)
     frag = get_last_fragment()
     act = frag.getParentActivity() if frag else None
     if act is None:
         return
-    user = context.get("user") if isinstance(context, dict) else None
-    chat = context.get("chat") if isinstance(context, dict) else None
+    user, chat = _resolve_peer(context, frag)
     if user is None and chat is None:
+        log(f"[ylwayTweaks:local_name] resolve failed keys={list(context.keys()) if isinstance(context, dict) else type(context)} frag={frag.getClass().getSimpleName() if frag else None}")
         BulletinHelper.show_info("Открой чат или профиль" if get_lang() == "ru" else "Open a chat or profile", frag)
         return
     ru = get_lang() == "ru"
@@ -170,6 +282,7 @@ def _open_editor(ctx, context):
             _save_cache(ctx)
             _apply_chat(chat)
         _ensure_hooks(ctx)
+        _notify_ui(ctx)
         BulletinHelper.show_success(tr("saved"), frag)
         d.dismiss()
 
@@ -181,16 +294,40 @@ def _open_editor(ctx, context):
         _save_cache(ctx)
         if not _users_cache and not _chats_cache:
             _remove_hooks(ctx)
+        _notify_ui(ctx)
         BulletinHelper.show_info(tr("reset_done"), frag)
         d.dismiss()
 
-    b = AlertDialogBuilder(act)
-    b.set_title("Локал нейм" if ru else "Local name")
-    b.set_view(box)
-    b.set_positive_button(tr("ok"), _save)
-    b.set_neutral_button("Сброс" if ru else "Reset", _clear)
-    b.set_negative_button(tr("cancel"), lambda d, _w: d.dismiss())
-    run_on_ui_thread(b.show)
+    def _show_dlg():
+        try:
+            b = AlertDialog.Builder(act)
+            b.setTitle("Локал нейм" if ru else "Local name")
+            b.setView(box)
+            btn_cls = jclass("org.telegram.ui.ActionBar.AlertDialog$OnButtonClickListener")
+
+            class _Pos(dynamic_proxy(btn_cls)):
+                def onClick(self, dlg, which):
+                    _save(dlg, which)
+
+            class _Neu(dynamic_proxy(btn_cls)):
+                def onClick(self, dlg, which):
+                    _clear(dlg, which)
+
+            class _Neg(dynamic_proxy(btn_cls)):
+                def onClick(self, dlg, which):
+                    try:
+                        dlg.dismiss()
+                    except Exception:
+                        pass
+
+            b.setPositiveButton(tr("ok"), _Pos())
+            b.setNeutralButton("Сброс" if ru else "Reset", _Neu())
+            b.setNegativeButton(tr("cancel"), _Neg())
+            b.show()
+        except Exception as e:
+            log(f"[ylwayTweaks:local_name] dialog err: {e}")
+
+    run_on_ui_thread(_show_dlg)
 
 
 def get_status_badge(ctx) -> str:

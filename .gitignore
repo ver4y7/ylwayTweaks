@@ -4,3 +4,6 @@ __pycache__/
 *.pyo
 .DS_Store
 *.bak
+HANDOFF_CONTEXT.md
+YLWAYTWEAKS_FULL_CONTEXT.md
+.agent/
