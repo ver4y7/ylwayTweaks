@@ -320,6 +320,7 @@ class YiwayTweaksPlugin(BasePlugin):
         self._header_hook_ok = False
         self._url_hooks = []
         self._catalog_fetching = False
+        self._bulk_updating = False
         self._shell_attached = False
         self._active_elastic = None
         self._active_list = None
@@ -824,23 +825,33 @@ class YiwayTweaksPlugin(BasePlugin):
             badge_tv = refs.get("badge")
             if top_tv is not None:
                 if sel_n > 0 or self._select_mode:
-                    top_tv.setText(tr("multiselect_hint", n=sel_n))
+                    top_txt = tr("multiselect_hint", n=sel_n)
                 else:
-                    top_tv.setText(tr("brand_sub", ver=PLUGIN_VERSION, installed=len(installed), active=active_n))
+                    top_txt = tr("brand_sub", ver=PLUGIN_VERSION, installed=len(installed), active=active_n)
+                if getattr(self, "_last_tel_top", None) != top_txt:
+                    self._last_tel_top = top_txt
+                    top_tv.setText(top_txt)
             if badge_tv is not None:
-                bc = _i32(info["status_color"])
-                badge_tv.setText(tr(info["status_key"]))
-                badge_tv.setTextColor(bc)
-                gd = badge_tv.getBackground()
-                if gd is not None:
-                    gd.setColor(alpha_color(bc, 0x26))
+                b_key = info["status_key"]
+                if getattr(self, "_last_tel_badge", None) != b_key:
+                    self._last_tel_badge = b_key
+                    bc = _i32(info["status_color"])
+                    badge_tv.setText(tr(b_key))
+                    badge_tv.setTextColor(bc)
+                    gd = badge_tv.getBackground()
+                    if gd is not None:
+                        gd.setColor(alpha_color(bc, 0x26))
             if bot_tv is not None:
                 sign = "+" if info["delta"] >= 0 else ""
                 temp_s = f"{info['temp']:.1f}°C" if info["temp"] > 0 else "—"
-                bot_tv.setText(
-                    f"RAM {info['pss']:.0f} MB ({sign}{info['delta']:.0f} MB)  •  {temp_s}  •  CPU {info['cpu']:.1f}%"
-                )
-            self._update_dock_state()
+                bot_txt = f"RAM {info['pss']:.0f} MB ({sign}{info['delta']:.0f} MB)  •  {temp_s}  •  CPU {info['cpu']:.1f}%"
+                if getattr(self, "_last_tel_bot", None) != bot_txt:
+                    self._last_tel_bot = bot_txt
+                    bot_tv.setText(bot_txt)
+            dock_sig = (sel_n, bool(self._select_mode), len(installed))
+            if getattr(self, "_last_dock_sig", None) != dock_sig:
+                self._last_dock_sig = dock_sig
+                self._update_dock_state()
         except Exception as e:
             log(f"[ylwayTweaks] telemetry update warn: {e}")
 
@@ -946,8 +957,18 @@ class YiwayTweaksPlugin(BasePlugin):
         d = self._anim_ms(240)
         collapsed_y = float(-max(0, int(self._settings_h)))
         target_y = 0.0 if open_ else collapsed_y
+        if self._settings_content is not None and open_:
+            self._settings_content.setVisibility(View.VISIBLE)
         sd.animate().cancel()
-        sd.animate().translationY(target_y).setDuration(d).start()
+        anim = sd.animate().translationY(target_y).setDuration(d).withLayer()
+        if not open_ and self._settings_content is not None:
+            sc_ref = self._settings_content
+            class _HideSet(dynamic_proxy(JRunnable)):
+                def run(inner_self):
+                    if not self._settings_open:
+                        sc_ref.setVisibility(View.GONE)
+            anim.withEndAction(self._keep_shell(_HideSet()))
+        anim.start()
         if self._settings_content is not None:
             sc_parent = self._settings_content.getParent()
             if sc_parent is not None:
@@ -967,13 +988,23 @@ class YiwayTweaksPlugin(BasePlugin):
         if open_ and self._settings_open:
             self._set_settings_open(False)
         self._catalog_open = open_
+        if self._catalog_content is not None and open_:
+            self._catalog_content.setVisibility(View.VISIBLE)
         if open_:
             self._rebuild_catalog_drawer_content()
         m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
         d = self._anim_ms(250)
         target_y = 0.0 if open_ else float(max(0, int(self._cat_collapsed_y)))
         cd.animate().cancel()
-        cd.animate().translationY(target_y).setDuration(d).start()
+        anim = cd.animate().translationY(target_y).setDuration(d).withLayer()
+        if not open_ and self._catalog_content is not None:
+            cc_ref = self._catalog_content
+            class _HideCat(dynamic_proxy(JRunnable)):
+                def run(inner_self):
+                    if not self._catalog_open:
+                        cc_ref.setVisibility(View.GONE)
+            anim.withEndAction(self._keep_shell(_HideCat()))
+        anim.start()
         if self._catalog_dock_bg is not None and m3 is not None:
             m3.setMorphTopDockMode(self._catalog_dock_bg, 1.0 if open_ else -1.0)
         if self._scrim_view is not None:
@@ -1202,13 +1233,11 @@ class YiwayTweaksPlugin(BasePlugin):
         _add_group_row(sel_card, 0, 4)
 
         def _on_elastic(val):
-            if m3 is not None:
-                for el in (self._active_elastic, self._catalog_elastic):
-                    if el is not None:
-                        try:
-                            m3.setElasticBottomEnabled(el, bool(val))
-                        except Exception:
-                            pass
+            if m3 is not None and self._catalog_elastic is not None:
+                try:
+                    m3.setElasticBottomEnabled(self._catalog_elastic, bool(val))
+                except Exception:
+                    pass
 
         _switch_row("ui_elastic_end", tr("set_elastic_title"), tr("set_elastic_sub"), True, 1, 4, _on_elastic)
         _switch_row(
@@ -1438,9 +1467,27 @@ class YiwayTweaksPlugin(BasePlugin):
             plugin_ref = self
             lv.setClipToPadding(False)
             m3.enforceListPadding(lv, 0, dock_total_h + _dp(20))
-            elastic = m3.createElasticScrollShell(ctx, lv, False, None)
+
+            class _NavCb(dynamic_proxy(ValueCallback)):
+                def __init__(self, fn):
+                    super().__init__()
+                    self._fn = fn
+
+                def onReceiveValue(self, _val):
+                    try:
+                        run_on_ui_thread(self._fn)
+                    except Exception:
+                        pass
+
+            class _MainRefreshCb(dynamic_proxy(ValueCallback)):
+                def onReceiveValue(inner_self, _val):
+                    plugin_ref._update_all_installed_tweaks(from_pull=True)
+
+            elastic = m3.createElasticScrollShell(ctx, lv, True, self._keep_shell(_MainRefreshCb()))
             elastic.setBackgroundColor(_i32(bg_col))
-            m3.setElasticBottomEnabled(elastic, elastic_bot)
+            m3.setElasticTopAction(elastic, tr("overscroll_to_settings"), self._keep_shell(_NavCb(lambda: plugin_ref._set_settings_open(True))))
+            m3.setElasticBottomEnabled(elastic, True)
+            m3.setElasticBottomAction(elastic, tr("overscroll_catalog"), self._keep_shell(_NavCb(lambda: plugin_ref._set_catalog_open(True))))
             m3.setElasticBottomInset(elastic, dock_body_h)
             body_shell.addView(elastic, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
             base_col.addView(body_shell, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
@@ -1470,8 +1517,25 @@ class YiwayTweaksPlugin(BasePlugin):
             s_scroll.setAlpha(0.0)
             s_content = LinearLayout(ctx)
             s_content.setOrientation(LinearLayout.VERTICAL)
+            s_content.setVisibility(View.GONE)
             s_scroll.addView(s_content, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            s_drawer.addView(s_scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
+
+            def _refresh_tel_only():
+                try:
+                    tel_j = plugin_ref.get_java_class("com.ylway.tweaks.YiwayTelemetry")
+                    if tel_j is not None:
+                        tel_j.forceRefreshAsync(plugin_ref.ctx.get_app_context())
+                except Exception:
+                    pass
+                plugin_ref._update_telemetry_views()
+
+            s_elastic = m3.createElasticScrollShell(ctx, s_scroll, False, None)
+            s_elastic.setBackgroundColor(_i32(bg_col))
+            m3.setElasticTopInset(s_elastic, top_bar_h)
+            m3.setElasticTopAction(s_elastic, tr("overscroll_top_ceiling"), self._keep_shell(_NavCb(_refresh_tel_only)))
+            m3.setElasticBottomEnabled(s_elastic, True)
+            m3.setElasticBottomAction(s_elastic, tr("overscroll_list"), self._keep_shell(_NavCb(lambda: plugin_ref._set_settings_open(False))))
+            s_drawer.addView(s_elastic, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
 
             tel_hdr = LinearLayout(ctx)
             tel_hdr.setOrientation(LinearLayout.VERTICAL)
@@ -1586,6 +1650,7 @@ class YiwayTweaksPlugin(BasePlugin):
             cat_scroll.setBackground(cat_bg_s)
             cat_content = LinearLayout(ctx)
             cat_content.setOrientation(LinearLayout.VERTICAL)
+            cat_content.setVisibility(View.GONE)
             cat_content.setPadding(_dp(12), _dp(10), _dp(12), _dp(28))
             cat_scroll.addView(cat_content, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
@@ -1595,7 +1660,9 @@ class YiwayTweaksPlugin(BasePlugin):
 
             cat_elastic = m3.createElasticScrollShell(ctx, cat_scroll, True, self._keep_shell(_RefreshCb()))
             cat_elastic.setBackgroundColor(_i32(bg_col))
+            m3.setElasticTopAction(cat_elastic, tr("overscroll_list"), self._keep_shell(_NavCb(lambda: plugin_ref._set_catalog_open(False))))
             m3.setElasticBottomEnabled(cat_elastic, elastic_bot)
+            m3.setElasticBottomAction(cat_elastic, tr("overscroll_end"), None)
             c_drawer.addView(cat_elastic, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0))
             c_drawer.setTranslationY(float(self._cat_collapsed_y))
             shell.addView(c_drawer, FrameLayout.LayoutParams(MATCH_PARENT, cat_h, Gravity.BOTTOM))
@@ -2027,6 +2094,73 @@ class YiwayTweaksPlugin(BasePlugin):
                     self.show_toast(tr("gh_err", err=str(e)[:60]), is_error=True)
             finally:
                 self._catalog_fetching = False
+                run_on_ui_thread(_finish_spinner)
+
+        threading.Thread(target=_bg, daemon=True).start()
+
+    def _update_all_installed_tweaks(self, from_pull: bool = True):
+        if getattr(self, "_bulk_updating", False):
+            return
+        self._bulk_updating = True
+        o, r, b = self._gh_coords()
+        store_dir = self.config.get_store_dir()
+
+        def _finish_spinner():
+            m3 = self.get_java_class("com.ylway.tweaks.YiwayM3eUi")
+            if m3 is not None and self._active_elastic is not None:
+                try:
+                    m3.finishElasticRefresh(self._active_elastic)
+                except Exception:
+                    pass
+
+        def _bg():
+            ok_count = 0
+            err_count = 0
+            try:
+                cat = fetch_catalog(store_dir, o, r, b)
+                self._catalog_cache = cat
+                self.config.set("cat_last_check_ts", int(time.time()))
+                installed = load_installed(store_dir)
+                cat_map = {str(e.get("id", "")): e for e in (cat.get("tweaks") or [])}
+                to_update = []
+                for tid, inst_meta in installed.items():
+                    entry = cat_map.get(tid)
+                    if entry is None:
+                        continue
+                    rv = str(entry.get("version", "0"))
+                    lv = str(inst_meta.get("version", "0"))
+                    if is_newer_version(rv, lv):
+                        to_update.append((tid, entry))
+                if not to_update:
+                    self.show_toast(tr("upd_all_none"))
+                    return
+                self.show_toast(tr("upd_all_progress", n=len(to_update)))
+                for tid, entry in to_update:
+                    try:
+                        log(f"[ylwayTweaks] bulk update {tid} -> v{entry.get('version', '?')}")
+                        if tid in self._loaded_mods:
+                            self._unload_tweak_module(tid)
+                        meta = install_tweak_from_github(store_dir, o, r, b, entry)
+                        self._load_tweak_module(tid, meta)
+                        ok_count += 1
+                    except Exception as te:
+                        err_count += 1
+                        log(f"[ylwayTweaks] bulk update {tid} err: {te}")
+                self._installed_cache = None
+                self._reload_ui()
+                run_on_ui_thread(self._update_telemetry_views)
+                run_on_ui_thread(self._update_dock_state)
+                if self._catalog_content is not None:
+                    run_on_ui_thread(self._rebuild_catalog_drawer_content)
+                if err_count > 0:
+                    self.show_toast(tr("upd_all_done_err", k=ok_count, e=err_count), is_error=True)
+                else:
+                    self.show_toast(tr("upd_all_done", k=ok_count))
+            except Exception as e:
+                log(f"[ylwayTweaks] bulk update err: {e}")
+                self.show_toast(tr("gh_err", err=str(e)[:60]), is_error=True)
+            finally:
+                self._bulk_updating = False
                 run_on_ui_thread(_finish_spinner)
 
         threading.Thread(target=_bg, daemon=True).start()

@@ -1116,6 +1116,16 @@ public final class YiwayM3eUi {
         }
 
         @Override
+        protected void onVisibilityChanged(View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            if (visibility != View.VISIBLE) {
+                stopSpin();
+            } else if (indeterminate) {
+                startSpin();
+            }
+        }
+
+        @Override
         protected void onDraw(android.graphics.Canvas c) {
             super.onDraw(c);
             float cx = getWidth() / 2f;
@@ -1335,15 +1345,25 @@ public final class YiwayM3eUi {
         private boolean refreshing = false;
         private final ValueCallback<Boolean> onPullRefresh;
         private final WavyProgressView topWheel;
+        private final android.widget.FrameLayout.LayoutParams topWheelLp;
+        private final TextView topPill;
+        private final android.widget.FrameLayout.LayoutParams topPillLp;
         private final TextView endPill;
         private final android.widget.FrameLayout.LayoutParams endLp;
         private final android.view.animation.DecelerateInterpolator decel = new android.view.animation.DecelerateInterpolator(2.0f);
+
+        private String topActionLabel = "";
+        private ValueCallback<Boolean> onTopAction = null;
+        private ValueCallback<Boolean> onBottomAction = null;
+        private int topInsetPx = 0;
 
         private float downY = 0f;
         private float downX = 0f;
         private int activeDir = 0; // 0=none, 1=pull down top, -1=pull up bottom
         private float currentOffset = 0f;
+        private float lastRawDy = 0f;
         private boolean crossedTop = false;
+        private boolean crossedTop2 = false;
         private boolean crossedBottom = false;
         private final int touchSlop;
         private ValueAnimator springAnim;
@@ -1369,7 +1389,7 @@ public final class YiwayM3eUi {
                     ViewGroup.LayoutParams.MATCH_PARENT
             ));
 
-            // Top pull-to-refresh wavy spinner (Catalog ONLY)
+            // Top pull-to-refresh wavy spinner (stage 1)
             int sz = YiwayDexBridge.dp(40f);
             topWheel = new WavyProgressView(ctx, accent);
             topWheel.setIndeterminate(false);
@@ -1383,11 +1403,34 @@ public final class YiwayM3eUi {
             topWheel.setAlpha(0f);
             topWheel.setVisibility(View.GONE);
             topWheel.setTranslationY(-YiwayDexBridge.dpf(56f));
-            addView(topWheel, new android.widget.FrameLayout.LayoutParams(
+            topWheelLp = new android.widget.FrameLayout.LayoutParams(
                     sz, sz, Gravity.TOP | Gravity.CENTER_HORIZONTAL
-            ));
+            );
+            addView(topWheel, topWheelLp);
 
-            // Bottom accent "End" pill with CONVEX 28dp top corners (NO spinner, GONE when idle!)
+            // Top accent action pill (stage 2 or ceiling, convex 28dp bottom corners)
+            float r28 = YiwayDexBridge.dpf(28f);
+            topPill = new TextView(ctx);
+            topPill.setText("");
+            topPill.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
+            topPill.setTypeface(Typeface.DEFAULT_BOLD);
+            topPill.setTextColor(resolveContrastOnColor(accent));
+            topPill.setGravity(Gravity.CENTER);
+            topPill.setPadding(YiwayDexBridge.dp(28f), YiwayDexBridge.dp(10f), YiwayDexBridge.dp(28f), YiwayDexBridge.dp(9f));
+            GradientDrawable tpBg = new GradientDrawable();
+            tpBg.setColor(accent);
+            tpBg.setCornerRadii(new float[]{0f, 0f, 0f, 0f, r28, r28, r28, r28});
+            topPill.setBackground(tpBg);
+            topPill.setAlpha(0f);
+            topPill.setVisibility(View.GONE);
+            topPill.setTranslationY(-YiwayDexBridge.dpf(52f));
+            topPillLp = new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP | Gravity.CENTER_HORIZONTAL
+            );
+            addView(topPill, topPillLp);
+
+            // Bottom accent pill with CONVEX 28dp top corners (NO spinner, GONE when idle!)
             endPill = new TextView(ctx);
             endPill.setText("End");
             endPill.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
@@ -1397,8 +1440,7 @@ public final class YiwayM3eUi {
             endPill.setPadding(YiwayDexBridge.dp(28f), YiwayDexBridge.dp(9f), YiwayDexBridge.dp(28f), YiwayDexBridge.dp(10f));
             GradientDrawable epBg = new GradientDrawable();
             epBg.setColor(accent);
-            float rTop = YiwayDexBridge.dpf(28f);
-            epBg.setCornerRadii(new float[]{rTop, rTop, rTop, rTop, 0f, 0f, 0f, 0f});
+            epBg.setCornerRadii(new float[]{r28, r28, r28, r28, 0f, 0f, 0f, 0f});
             endPill.setBackground(epBg);
             endPill.setAlpha(0f);
             endPill.setVisibility(View.GONE);
@@ -1410,11 +1452,36 @@ public final class YiwayM3eUi {
             addView(endPill, endLp);
         }
 
+        private boolean hasTopAction() {
+            return topActionLabel != null && !topActionLabel.isEmpty();
+        }
+
         public void setTopEnabled(boolean enabled) {
             this.topEnabled = enabled;
             if (!enabled && refreshing) {
                 finishRefresh();
             }
+        }
+
+        public void setTopAction(String label, ValueCallback<Boolean> action) {
+            this.topActionLabel = label != null ? label : "";
+            this.onTopAction = action;
+            topPill.setText(this.topActionLabel);
+        }
+
+        public void setBottomAction(String label, ValueCallback<Boolean> action) {
+            if (label != null && !label.isEmpty()) {
+                endPill.setText(label);
+            }
+            this.onBottomAction = action;
+        }
+
+        public void setTopInsetPx(int px) {
+            this.topInsetPx = Math.max(0, px);
+            topPillLp.topMargin = this.topInsetPx;
+            topWheelLp.topMargin = this.topInsetPx;
+            topPill.setLayoutParams(topPillLp);
+            topWheel.setLayoutParams(topWheelLp);
         }
 
         public void setBottomEnabled(boolean enabled) {
@@ -1438,6 +1505,14 @@ public final class YiwayM3eUi {
             animateToRest();
         }
 
+        private void applyAccentToPill(TextView pill) {
+            int liveAcc = resolveAccentColor();
+            if (pill.getBackground() instanceof GradientDrawable) {
+                ((GradientDrawable) pill.getBackground()).setColor(liveAcc);
+            }
+            pill.setTextColor(resolveContrastOnColor(liveAcc));
+        }
+
         private float damp(float raw, float maxPx) {
             float a = Math.abs(raw);
             return Math.signum(raw) * maxPx * (1f - 1f / (a / (maxPx * 1.5f) + 1f));
@@ -1455,6 +1530,7 @@ public final class YiwayM3eUi {
                 downX = ev.getX();
                 activeDir = 0;
                 crossedTop = false;
+                crossedTop2 = false;
                 crossedBottom = false;
                 return false;
             }
@@ -1465,21 +1541,27 @@ public final class YiwayM3eUi {
                 if (Math.abs(dy) <= touchSlop || Math.abs(dy) < Math.abs(dx) * 1.15f) {
                     return false;
                 }
-                if (dy > 0f && topEnabled && !refreshing && !scrollChild.canScrollVertically(-1)) {
+                if (dy > 0f && (topEnabled || hasTopAction()) && !refreshing && !scrollChild.canScrollVertically(-1)) {
                     activeDir = 1;
                     downY = ev.getY();
-                    topWheel.setVisibility(View.VISIBLE);
+                    if (topEnabled) {
+                        topWheel.setScaleX(1f);
+                        topWheel.setScaleY(1f);
+                        topWheel.setVisibility(View.VISIBLE);
+                    }
+                    if (hasTopAction()) {
+                        applyAccentToPill(topPill);
+                        topPill.setVisibility(View.VISIBLE);
+                        topPill.setAlpha(0f);
+                        topPill.setTranslationY(-YiwayDexBridge.dpf(52f));
+                    }
                     if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                     return true;
                 }
                 if (dy < 0f && bottomEnabled && !scrollChild.canScrollVertically(1)) {
                     activeDir = -1;
                     downY = ev.getY();
-                    int liveAcc = resolveAccentColor();
-                    if (endPill.getBackground() instanceof GradientDrawable) {
-                        ((GradientDrawable) endPill.getBackground()).setColor(liveAcc);
-                    }
-                    endPill.setTextColor(resolveContrastOnColor(liveAcc));
+                    applyAccentToPill(endPill);
                     endPill.setVisibility(View.VISIBLE);
                     if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                     return true;
@@ -1497,33 +1579,56 @@ public final class YiwayM3eUi {
             if (action == MotionEvent.ACTION_MOVE) {
                 float dy = ev.getY() - downY;
                 if (activeDir == 1) {
-                    float d = Math.max(0f, damp(dy, YiwayDexBridge.dpf(108f)));
+                    float rawDy = Math.max(0f, dy);
+                    lastRawDy = rawDy;
+                    float d = damp(rawDy, YiwayDexBridge.dpf(120f));
                     currentOffset = d;
-                    applyTopVisual(d);
+                    applyTopVisual(rawDy, d);
                 } else {
-                    float d = Math.max(0f, damp(-dy, YiwayDexBridge.dpf(92f)));
+                    float rawUpDy = Math.max(0f, -dy);
+                    lastRawDy = rawUpDy;
+                    float d = damp(rawUpDy, YiwayDexBridge.dpf(96f));
                     currentOffset = -d;
-                    applyBottomVisual(d);
+                    applyBottomVisual(rawUpDy, d);
                 }
                 return true;
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 int dir = activeDir;
-                float off = currentOffset;
+                float raw = lastRawDy;
                 activeDir = 0;
-                if (dir == 1 && topEnabled && off >= YiwayDexBridge.dpf(62f) && action == MotionEvent.ACTION_UP) {
-                    refreshing = true;
-                    topWheel.setVisibility(View.VISIBLE);
-                    topWheel.setIndeterminate(true);
-                    scrollChild.animate().translationY(YiwayDexBridge.dpf(54f)).setDuration(scaleDur(180L)).setInterpolator(decel).start();
-                    topWheel.animate().translationY(YiwayDexBridge.dpf(14f)).alpha(1f).setDuration(scaleDur(180L)).setInterpolator(decel).start();
-                    if (onPullRefresh != null) onPullRefresh.onReceiveValue(true);
-                    postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (refreshing) finishRefresh();
+                lastRawDy = 0f;
+                float thresh1 = YiwayDexBridge.dpf(60f);
+                float thresh2 = topEnabled ? YiwayDexBridge.dpf(135f) : YiwayDexBridge.dpf(75f);
+                float botThresh = YiwayDexBridge.dpf(85f);
+                if (dir == 1 && action == MotionEvent.ACTION_UP) {
+                    if (hasTopAction() && raw >= thresh2) {
+                        if (onTopAction != null) {
+                            onTopAction.onReceiveValue(true);
                         }
-                    }, 9000L);
+                        animateToRest();
+                    } else if (topEnabled && raw >= thresh1) {
+                        refreshing = true;
+                        topWheel.setVisibility(View.VISIBLE);
+                        topWheel.setScaleX(1f);
+                        topWheel.setScaleY(1f);
+                        topWheel.setIndeterminate(true);
+                        topPill.animate().alpha(0f).translationY(-YiwayDexBridge.dpf(52f)).setDuration(scaleDur(160L)).start();
+                        scrollChild.animate().translationY(YiwayDexBridge.dpf(54f)).setDuration(scaleDur(180L)).setInterpolator(decel).start();
+                        topWheel.animate().translationY(YiwayDexBridge.dpf(14f)).alpha(1f).setDuration(scaleDur(180L)).setInterpolator(decel).start();
+                        if (onPullRefresh != null) onPullRefresh.onReceiveValue(true);
+                        postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (refreshing) finishRefresh();
+                            }
+                        }, 9000L);
+                    } else {
+                        animateToRest();
+                    }
+                } else if (dir == -1 && action == MotionEvent.ACTION_UP && onBottomAction != null && raw >= botThresh) {
+                    onBottomAction.onReceiveValue(true);
+                    animateToRest();
                 } else {
                     animateToRest();
                 }
@@ -1532,26 +1637,60 @@ public final class YiwayM3eUi {
             return true;
         }
 
-        private void applyTopVisual(float dist) {
-            float thresh = YiwayDexBridge.dpf(62f);
-            float p = Math.max(0f, Math.min(1f, dist / thresh));
-            scrollChild.setTranslationY(dist * 0.62f);
-            topWheel.setTranslationY(-YiwayDexBridge.dpf(44f) + dist * 0.9f);
-            topWheel.setAlpha(Math.min(1f, p * 1.4f));
-            topWheel.setProgress(p);
-            topWheel.setPhase(p * (float) (Math.PI * 1.6));
-            if (p >= 1f && !crossedTop) {
-                crossedTop = true;
-                try { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
-            } else if (p < 0.85f) {
-                crossedTop = false;
+        private void applyTopVisual(float rawDy, float dampedDist) {
+            float thresh1 = YiwayDexBridge.dpf(60f);
+            float thresh2 = topEnabled ? YiwayDexBridge.dpf(135f) : YiwayDexBridge.dpf(75f);
+            scrollChild.setTranslationY(dampedDist * 0.65f);
+            if (!topEnabled && hasTopAction()) {
+                float p = Math.max(0f, Math.min(1f, (rawDy - YiwayDexBridge.dpf(12f)) / (thresh2 - YiwayDexBridge.dpf(12f))));
+                topPill.setAlpha(p);
+                topPill.setTranslationY(-YiwayDexBridge.dpf(42f) * (1f - p));
+                if (p >= 0.95f && !crossedTop2) {
+                    crossedTop2 = true;
+                    try { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
+                } else if (p < 0.65f) {
+                    crossedTop2 = false;
+                }
+                return;
+            }
+
+            float p1 = Math.max(0f, Math.min(1f, rawDy / thresh1));
+            boolean inStage2 = hasTopAction() && rawDy >= thresh2;
+            if (inStage2) {
+                float p2 = Math.max(0f, Math.min(1f, (rawDy - thresh2) / YiwayDexBridge.dpf(28f)));
+                topWheel.setAlpha(Math.max(0f, 1f - p2 * 1.4f));
+                float sc = Math.max(0.7f, 1f - 0.3f * p2);
+                topWheel.setScaleX(sc);
+                topWheel.setScaleY(sc);
+                topPill.setAlpha(Math.min(1f, 0.4f + p2 * 0.6f));
+                topPill.setTranslationY(-YiwayDexBridge.dpf(36f) * (1f - p2));
+                if (!crossedTop2) {
+                    crossedTop2 = true;
+                    try { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
+                }
+            } else {
+                crossedTop2 = false;
+                topPill.setAlpha(0f);
+                topPill.setTranslationY(-YiwayDexBridge.dpf(52f));
+                topWheel.setScaleX(1f);
+                topWheel.setScaleY(1f);
+                topWheel.setTranslationY(-YiwayDexBridge.dpf(44f) + Math.min(dampedDist, YiwayDexBridge.dpf(86f)) * 0.78f);
+                topWheel.setAlpha(Math.min(1f, p1 * 1.4f));
+                topWheel.setProgress(p1);
+                topWheel.setPhase(p1 * (float) (Math.PI * 1.6));
+                if (p1 >= 1f && !crossedTop) {
+                    crossedTop = true;
+                    try { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); } catch (Throwable ignored) {}
+                } else if (p1 < 0.85f) {
+                    crossedTop = false;
+                }
             }
         }
 
-        private void applyBottomVisual(float upDist) {
-            float pillFull = YiwayDexBridge.dpf(54f);
-            scrollChild.setTranslationY(-upDist);
-            float pShow = Math.max(0f, Math.min(1f, (upDist - YiwayDexBridge.dpf(10f)) / (pillFull - YiwayDexBridge.dpf(10f))));
+        private void applyBottomVisual(float rawUpDy, float dampedUpDist) {
+            float botThresh = YiwayDexBridge.dpf(85f);
+            scrollChild.setTranslationY(-dampedUpDist);
+            float pShow = Math.max(0f, Math.min(1f, (rawUpDy - YiwayDexBridge.dpf(12f)) / (botThresh - YiwayDexBridge.dpf(12f))));
             endPill.setAlpha(pShow);
             endPill.setTranslationY(YiwayDexBridge.dpf(42f) * (1f - pShow));
             if (pShow >= 0.95f && !crossedBottom) {
@@ -1573,8 +1712,16 @@ public final class YiwayM3eUi {
                             if (activeDir != -1) endPill.setVisibility(View.GONE);
                         }
                     }).start();
+            topPill.animate().alpha(0f).translationY(-YiwayDexBridge.dpf(52f)).setDuration(scaleDur(200L)).setInterpolator(decel)
+                    .withEndAction(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (activeDir != 1) topPill.setVisibility(View.GONE);
+                        }
+                    }).start();
             if (!refreshing) {
-                topWheel.animate().alpha(0f).translationY(-YiwayDexBridge.dpf(56f)).setDuration(scaleDur(200L)).setInterpolator(decel)
+                topWheel.setIndeterminate(false);
+                topWheel.animate().alpha(0f).scaleX(1f).scaleY(1f).translationY(-YiwayDexBridge.dpf(56f)).setDuration(scaleDur(200L)).setInterpolator(decel)
                         .withEndAction(new Runnable() {
                             @Override
                             public void run() {
@@ -1603,9 +1750,27 @@ public final class YiwayM3eUi {
         }
     }
 
+    public static void setElasticTopAction(View container, String label, ValueCallback<Boolean> onTopAction) {
+        if (container instanceof ElasticOverscrollLayout) {
+            ((ElasticOverscrollLayout) container).setTopAction(label, onTopAction);
+        }
+    }
+
+    public static void setElasticTopInset(View container, int insetPx) {
+        if (container instanceof ElasticOverscrollLayout) {
+            ((ElasticOverscrollLayout) container).setTopInsetPx(insetPx);
+        }
+    }
+
     public static void setElasticBottomEnabled(View container, boolean enabled) {
         if (container instanceof ElasticOverscrollLayout) {
             ((ElasticOverscrollLayout) container).setBottomEnabled(enabled);
+        }
+    }
+
+    public static void setElasticBottomAction(View container, String label, ValueCallback<Boolean> onBottomAction) {
+        if (container instanceof ElasticOverscrollLayout) {
+            ((ElasticOverscrollLayout) container).setBottomAction(label, onBottomAction);
         }
     }
 
